@@ -212,6 +212,55 @@ def recompute_receipt_proof(rpc_url: str, block: str, target: str,
     }
 
 
+def _sp1_rc(rc, out: str) -> int:
+    """An exit code from recompute-sp1-proof counts as a verdict only with the tool's own verdict line.
+    A traceback also exits 1, and a failure to run the check must never read as a rejection."""
+    # The tool prints exactly one terminal verdict line and exits. Anything else (no verdict line, two
+    # kinds, or the same line twice) is not one clean run, so it is unverifiable (pipavlo82, #93).
+    terminal = [ln for ln in out.splitlines() if ln.startswith(("✓ VERIFIED-GOOD", "✗ VERIFIED-BAD", "⊘ UNVERIFIABLE"))]
+    if len(terminal) != 1:
+        return 2
+    if rc == 1 and terminal[0].startswith("✗ VERIFIED-BAD"): return 1
+    if rc == 0 and terminal[0].startswith("✓ VERIFIED-GOOD"): return 0
+    return 2
+
+
+@mcp.tool()
+def recompute_sp1_proof(vkey: str, public_values_hex: str, proof_hex: str, expect_verdict: str = "",
+                        expect_commitment_id: str = "", expect_input_digest: str = "", selftest: bool = False,
+                        reversible: bool = False) -> dict:
+    """Verify an SP1 Groth16 proof with Succinct's OFFICIAL verifier (mode sp1-groth16.v0:
+    sp1-contracts v6.1.0 @ 2ac5ecb, sources hash-pinned, solc 0.8.20, run locally under forge;
+    no chain, no RPC) and decode what it binds. If the public values carry a FlashProve FPV1
+    block, its verdict, status and digests are returned and the expect_* checks run on them.
+    Cheap: no proving or re-execution, only verification. Scope is proof verification only, not
+    guest re-execution or claim eligibility; the vkey must be pinned by the caller, never taken from the proof.
+
+    Args:
+        vkey: the program's 32-byte verifying key (0x…), e.g. FlashProve's programVKey.
+        public_values_hex: the SP1 public values (0x…).
+        proof_hex: the 356-byte v6.1.0 Groth16 proof (selector|exitCode|vkRoot|nonce|8 words).
+        expect_verdict: optional FPV1 verdict to require (YES, WITHIN_LIMITS, NO, …).
+        expect_commitment_id: optional FPV1 commitment_id to require (0x…).
+        expect_input_digest: optional FPV1 input_digest to require (0x…), e.g. recomputed from the inputs.
+        selftest: also require the verifier to reject four tampered copies.
+        reversible: governs the UNVERIFIABLE gate.
+    Returns {verdict, pass, gate, mode, evidence}.
+    """
+    a = [vkey, public_values_hex, proof_hex]
+    if expect_verdict: a += ["--expect-verdict", expect_verdict]
+    if expect_commitment_id: a += ["--expect-id", expect_commitment_id]
+    if expect_input_digest: a += ["--expect-input-digest", expect_input_digest]
+    if selftest: a.append("--selftest")
+    try:
+        rc, out, err = _run("recompute-sp1-proof", *a, timeout=900)
+    except subprocess.TimeoutExpired:
+        rc, out, err = None, "", "recompute-sp1-proof timed out (900 s)"
+    rc = _sp1_rc(rc, out)
+    return {**_verdict(rc, reversible), "mode": "sp1-groth16.v0",
+            "evidence": _tail(out + ("\n" + err if err.strip() else ""), 14)}
+
+
 @mcp.tool()
 def recompute_commitment(scheme: str, expect: str, args: list[str]) -> dict:
     """Recompute a digest from PUBLIC inputs and compare to a committed value — the

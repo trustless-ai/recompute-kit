@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+# recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]
+#
+# Verify an SP1 Groth16 proof with Succinct's OFFICIAL verifier contract, not a reimplementation,
+# and decode what it binds. Mode `sp1-groth16.v0`: succinctlabs/sp1-contracts v6.1.0 at tag commit
+# 2ac5ecb, sources fetched at that commit and checked against pinned SHA-256s, compiled with solc
+# 0.8.20 and run locally under forge (no chain, no RPC). Cheap: milliseconds once compiled.
+#
+#   recompute-sp1-proof 0x00077170…8f00 release/public_values.bin release/proof.bytes --expect-verdict YES
+#
+# <public_values> and <proof> are file paths or 0x-hex. The proof is the SP1 v6 Groth16 layout:
+# selector(4) | exitCode(32) | vkRoot(32) | nonce(32) | 8 x 32-byte proof words = 356 bytes. If the
+# public values start with a FlashProve FPV1 block (magic "FPV1"), its fields are decoded and the
+# optional --expect-* checks run against them.
+#
+# Scope (agreed in the WG, 29 Nov): this is PROOF VERIFICATION only. It is not re-execution of the guest
+# and not a judgment of whether the claim is eligible for anything. The vkey is a value the CALLER pins
+# independently (e.g. from a reviewed vkey record); it is never read from, or trusted because it travels
+# with, the proof. A new verifier version is a new mode (sp1-groth16.v1, …), never a silent change to v0.
+#
+# --selftest also runs four tampered copies (flipped public-values byte, wrong vkey, flipped proof
+# word, changed nonce) and requires the verifier to reject every one: the check must be able to fail.
+#
+# Tri-state exits: 0 verified-good · 1 verified-bad · 2 UNVERIFIABLE (tooling/pins unavailable) · 64 usage
+import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, urllib.request
+
+MODE = "sp1-groth16.v0"
+COMMIT = "2ac5ecbbe473421a963d67e55f182e9a36576f7c"   # sp1-contracts: "feat: add v6.1.0 verifier contracts (#75)"
+PINS = {  # path in sp1-contracts -> SHA-256 of the file at COMMIT
+    "contracts/src/ISP1Verifier.sol": "9e918032a5aa799c1319b14b013154d6a40ca6e5f2267c9f540560abd7fd7689",
+    "contracts/src/v6.1.0/SP1VerifierGroth16.sol": "48e1db5baca3b102242ebd88280b3689a088076688146cd0d98876f5dacb76d0",
+    "contracts/src/v6.1.0/Groth16Verifier.sol": "d5e777120d9f675aefcc8c0c8786d4043acb8e063646e60818564b44fb2ec457",
+}
+SELECTOR = "4388a21c"   # bytes4(VERIFIER_HASH()) of SP1VerifierGroth16 v6.1.0
+PROOF_LEN = 4 + 32 * 3 + 32 * 8
+VERDICTS = {1: "YES", 2: "WITHIN_LIMITS", 3: "NO", 4: "NOT_A_VERIFICATION", 5: "NOT_CHECKED"}
+CACHE = pathlib.Path(os.environ.get("RECOMPUTE_KIT_CACHE", pathlib.Path.home() / ".cache" / "recompute-kit")) / MODE
+
+def unverifiable(m): print("⊘ UNVERIFIABLE —", m); sys.exit(2)
+def bad(m): print("✗ VERIFIED-BAD —", m); sys.exit(1)
+
+def load(arg):
+    if arg.startswith("0x"):
+        try: return bytes.fromhex(arg[2:])
+        except ValueError: print("not hex:", arg[:20]); sys.exit(64)
+    try: return pathlib.Path(arg).read_bytes()
+    except OSError as e: print("cannot read", arg, e); sys.exit(64)
+
+FPV1_SCHEMA = 1   # the only FPV1 layout this decoder knows; any other version is not decoded
+
+def fpv1(pv):
+    """Decode a FlashProve FPV1 block (fixed offsets, big-endian), or None. A block with another schema
+    version is returned as {"schema_version": n, "supported": False} and its fields are not read."""
+    if len(pv) < 128 or pv[:4] != b"FPV1": return None
+    be = lambda a, b: int.from_bytes(pv[a:b], "big")
+    if be(4, 6) != FPV1_SCHEMA: return {"schema_version": be(4, 6), "supported": False, "length": len(pv)}
+    return {"schema_version": be(4, 6), "supported": True, "verdict_code": pv[8], "verdict_known": pv[8] in VERDICTS,
+            "verdict": VERDICTS.get(pv[8], f"UNSPECIFIED({pv[8]})"), "call_status": be(10, 12),
+            "result_v1_status": be(12, 16), "commitment_id": "0x" + pv[16:48].hex(), "input_digest": "0x" + pv[48:80].hex(),
+            "result_v1_digest": "0x" + pv[80:112].hex(),
+            "reserved_zero": pv[6:8] == b"\0\0" and pv[9] == 0 and pv[112:128] == b"\0" * 16, "length": len(pv)}
+
+def workspace():
+    """The pinned verifier sources, compiled once into a cached forge project."""
+    src = CACHE / "src"; src.mkdir(parents=True, exist_ok=True)
+    for path, want in PINS.items():
+        dst = src / (path.split("/")[-1] if "v6.1.0" not in path else "v6.1.0/" + path.split("/")[-1])
+        if not dst.exists():
+            url = f"https://raw.githubusercontent.com/succinctlabs/sp1-contracts/{COMMIT}/{path}"
+            try: data = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "recompute-kit/1.0"}), timeout=30).read()
+            except Exception as e: unverifiable(f"cannot fetch pinned verifier source {path}: {e}")
+            dst.parent.mkdir(parents=True, exist_ok=True); dst.write_bytes(data)
+        got = hashlib.sha256(dst.read_bytes()).hexdigest()
+        if got != want: dst.unlink(); unverifiable(f"pinned source {path} hashes to {got}, expected {want}")
+    # The gas limit is pinned here, and FOUNDRY_*/DAPP_* overrides are dropped from forge's environment
+    # (run_verifier), so a starved run cannot be produced from outside and mistaken for a rejection.
+    (CACHE / "foundry.toml").write_text('[profile.default]\nsrc = "src"\ntest = "test"\nlibs = []\nsolc = "0.8.20"\n'
+                                       'optimizer = true\noptimizer_runs = 200\ngas_limit = "18446744073709551615"\n'
+                                       'fs_permissions = [{ access = "read", path = "/" }]\n')
+    (CACHE / "test").mkdir(exist_ok=True)
+    (CACHE / "test" / "Run.t.sol").write_text('''// SPDX-License-Identifier: CC0-1.0
+pragma solidity ^0.8.20;
+import {SP1Verifier} from "../src/v6.1.0/SP1VerifierGroth16.sol";
+interface Vm { function envBytes32(string calldata) external view returns (bytes32);
+               function envString(string calldata) external view returns (string memory);
+               function readFileBinary(string calldata) external view returns (bytes memory);
+               function toString(bytes calldata) external pure returns (string memory); }
+// setUp deploys the verifier: a failure there is a failure to PREPARE, never a rejection of the proof.
+// test_verify first requires a gas budget far above any SP1 verification (50M; one costs ~0.2-1M), so
+// the verifier cannot be starved. It succeeds only if the verifier accepts. Otherwise it reverts with
+// RK_REJECT:<selector> when the official verifier rejected the proof with one of its own errors (a real
+// rejection, even when a precompile fed an invalid point burned the gas forwarded to it), or
+// RK_INCONCLUSIVE:<...> for anything else: too little gas to start, or a revert it does not recognise.
+contract Run {
+    Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    SP1Verifier v;
+    function setUp() public { v = new SP1Verifier(); }
+    function test_verify() public {
+        bytes32 k = vm.envBytes32("RK_VKEY"); bytes memory pv = vm.readFileBinary(vm.envString("RK_PV"));
+        bytes memory pr = vm.readFileBinary(vm.envString("RK_PROOF"));
+        if (gasleft() < 50_000_000) revert("RK_INCONCLUSIVE:gas");
+        try v.verifyProof(k, pv, pr) {
+        } catch (bytes memory err) {
+            bytes4 sel = err.length >= 4 ? bytes4(err) : bytes4(0);
+            if (sel == 0x988066a1 || sel == 0x09bde339 || sel == 0x7fcdd1f4 || sel == 0xa54f8e27
+                || sel == bytes4(keccak256("InvalidExitCode()")) || sel == bytes4(keccak256("InvalidVkRoot()"))
+                || sel == 0x08c379a0) revert(string.concat("RK_REJECT:", vm.toString(abi.encodePacked(sel))));
+            revert(string.concat("RK_INCONCLUSIVE:", vm.toString(abi.encodePacked(sel))));
+        }
+    }
+}
+''')
+    return CACHE
+
+def run_verifier(ws, vkey, pv, proof):
+    """True: the official verifier accepted. False: it rejected the proof (one of its own errors, with gas
+    to spare). Anything else (setup failure, timeout, unreadable forge output, a starved or unknown
+    revert) is UNVERIFIABLE: a failure to run the check is never a verdict on the proof."""
+    with tempfile.TemporaryDirectory() as t:
+        p1, p2 = pathlib.Path(t, "pv.bin"), pathlib.Path(t, "proof.bin"); p1.write_bytes(pv); p2.write_bytes(proof)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("FOUNDRY_", "DAPP_"))}
+        env.update(RK_VKEY="0x" + vkey.hex(), RK_PV=str(p1), RK_PROOF=str(p2))
+        try:
+            r = subprocess.run(["forge", "test", "--root", str(ws), "--match-test", "test_verify", "--json"],
+                               capture_output=True, text=True, env=env, timeout=600)
+        except subprocess.TimeoutExpired:
+            unverifiable("forge timed out (600 s) before giving a result")
+        except OSError as e:  # on PATH but not runnable: missing interpreter, bad format, no permission
+            unverifiable(f"forge could not be run: {e}")
+    try:
+        res = json.loads(r.stdout[r.stdout.index("{"):])
+        if not isinstance(res, dict): raise ValueError("top level is not an object")
+        tests = {}
+        for suite in res.values():
+            results = suite.get("test_results") if isinstance(suite, dict) else None
+            if not isinstance(results, dict): raise ValueError("a suite has no test_results object")
+            for name, t in results.items():
+                if not isinstance(t, dict) or not isinstance(t.get("status"), str):
+                    raise ValueError(f"record {name!r} is not a forge test result")
+                tests[name] = t
+    except Exception as e:
+        unverifiable(f"forge did not produce a readable result (exit {r.returncode}; {e}): {(r.stderr or r.stdout)[-400:].strip()}")
+    if "setUp()" in tests and tests["setUp()"].get("status") != "Success":
+        unverifiable(f"verifier setup failed before any proof check: {tests['setUp()'].get('reason')}")
+    t = tests.get("test_verify()")
+    if not t: unverifiable(f"forge reported no result for the verification: {sorted(tests)}")
+    # A verdict needs the record and the process status to agree (pipavlo82, #93): forge exits 0 when
+    # every test passed and 1 when one failed. A Success record from a process that exited otherwise
+    # (or died by a signal, a negative returncode), or an RK_REJECT failure with any code but 1, is
+    # not a consistent result.
+    reason = str(t.get("reason") or "")
+    if t.get("status") == "Success":
+        if r.returncode == 0: return True
+        unverifiable(f"forge reported Success but exited {r.returncode}; the record and the process status disagree")
+    if t.get("status") == "Failure" and "RK_REJECT:" in reason:
+        if r.returncode == 1: return False
+        unverifiable(f"forge reported a rejection but exited {r.returncode}; the record and the process status disagree")
+    unverifiable(f"verification did not complete: {reason or t.get('status')}")
+
+def tamper_cases(vk, pv, proof):
+    """The selftest's tampered copies. Each flips one bit, so each differs from the original whatever
+    the byte held (setting a value could leave the input unchanged if it was already there)."""
+    flip = lambda b, i: b[:i] + bytes([b[i] ^ 1]) + b[i + 1:]
+    cases = {"public values, last byte": (vk, flip(pv, len(pv) - 1), proof), "vkey, last bit": (flip(vk, 31), pv, proof),
+             "proof word 4, one byte": (vk, pv, flip(proof, 200)), "nonce, last byte": (vk, pv, flip(proof, 99))}
+    assert all(c != (vk, pv, proof) for c in cases.values()), "a tampered copy equals the original"
+    return cases
+
+def main():
+    a = [x for x in sys.argv[1:]]
+    if len(a) < 3 or a[0] in ("-h", "--help"):
+        print("usage: recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]"); sys.exit(64)
+    opt = lambda k: a[a.index(k) + 1] if k in a else None
+    vk = load(a[0]); pv = load(a[1]); proof = load(a[2])
+    if len(vk) != 32: print("vkey must be 32 bytes"); sys.exit(64)
+    if shutil.which("forge") is None: unverifiable("forge (Foundry) not installed")
+
+    print(f"mode {MODE}: sp1-contracts v6.1.0 @ {COMMIT[:7]}, SP1VerifierGroth16, solc 0.8.20")
+    print("scope: proof verification only (not guest re-execution, not claim eligibility); vkey as pinned by the caller")
+    print(f"vkey 0x{vk.hex()} · public values {len(pv)} B (sha256 {hashlib.sha256(pv).hexdigest()[:16]}…) · proof {len(proof)} B")
+    # Structure first; the verifier decides validity, these only say why a proof cannot be this mode's.
+    if len(proof) != PROOF_LEN: bad(f"proof is {len(proof)} bytes, the v6.1.0 Groth16 layout is {PROOF_LEN}")
+    if proof[:4].hex() != SELECTOR:
+        unverifiable(f"proof selector {proof[:4].hex()} is not v6.1.0 Groth16 ({SELECTOR}); this mode cannot judge it")
+    print(f"proof: selector {SELECTOR} · exitCode {int.from_bytes(proof[4:36], 'big')} · vkRoot 0x{proof[36:68].hex()[:16]}… · nonce {int.from_bytes(proof[68:100], 'big')}")
+
+    ws = workspace()
+    ok = run_verifier(ws, vk, pv, proof)
+    if "--selftest" in a:
+        cases = tamper_cases(vk, pv, proof)
+        for name, (k, p, pr) in cases.items():
+            if run_verifier(ws, k, p, pr): bad(f"selftest: the verifier ACCEPTED a tampered copy ({name})")
+        print(f"selftest: {len(cases)}/{len(cases)} tampered copies rejected")
+    if not ok: bad("the official SP1 v6.1.0 Groth16 verifier rejects this proof for this vkey and these public values")
+    print("✓ the official verifier accepts: the proof binds these exact public values to this program (vkey)")
+
+    f = fpv1(pv)
+    if f and not f["supported"]:
+        print(f"FPV1 block: schema_version {f['schema_version']} is not a version this decoder knows; fields not decoded")
+        if opt("--expect-verdict") or opt("--expect-id") or opt("--expect-input-digest"):
+            unverifiable(f"--expect-* needs FPV1 schema {FPV1_SCHEMA}; this block is schema {f['schema_version']}")
+        print("✓ VERIFIED-GOOD (proof only; FPV1 content not decoded)"); sys.exit(0)
+    if f:
+        print("FPV1 block: " + " · ".join(f"{k} {v}" for k, v in f.items()))
+        if not f["reserved_zero"]: bad("FPV1 reserved bytes are not zero")
+        if not f["verdict_known"]: bad(f"FPV1 verdict code {f['verdict_code']} is outside the schema's 1-5")
+        if len(pv) != 128: print(f"  note: {len(pv) - 128} bytes follow the 128-byte block (pre-#8 guest layout)")
+    if opt("--expect-verdict") or opt("--expect-id") or opt("--expect-input-digest"):
+        if not f: bad("--expect-* given but the public values carry no FPV1 block")
+        if opt("--expect-verdict") and f["verdict"] != opt("--expect-verdict").upper(): bad(f"verdict is {f['verdict']}, expected {opt('--expect-verdict').upper()}")
+        if opt("--expect-id") and f["commitment_id"] != opt("--expect-id").lower(): bad(f"commitment_id is {f['commitment_id']}, expected {opt('--expect-id').lower()}")
+        if opt("--expect-input-digest") and f["input_digest"] != opt("--expect-input-digest").lower():
+            bad(f"input_digest is {f['input_digest']}, expected {opt('--expect-input-digest').lower()}")
+        print("✓ FPV1 expectations hold")
+    print("✓ VERIFIED-GOOD"); sys.exit(0)
+
+if __name__ == "__main__":
+    # Python exits 1 on an uncaught exception, and 1 means VERIFIED-BAD here. Any crash is a failure to
+    # run the check, so it must leave as UNVERIFIABLE (2); only bad() may exit 1.
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException as e:
+        unverifiable(f"the tool failed before reaching a verdict: {type(e).__name__}: {e}")

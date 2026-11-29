@@ -72,6 +72,7 @@ off-chain value can never manufacture a pass.
 | `recompute-commitment` | a digest — `keccak` / `keccak256(abi.encode(…))` | the committed value |
 | `recompute-storage-proof` | a storage value — `eth_getProof` MPT inclusion | the block's `stateRoot` |
 | `recompute-receipt-proof` | a log/event — the rebuilt receipt trie | the block's `receiptsRoot` |
+| `recompute-sp1-proof` | an SP1 Groth16 proof (and a FlashProve FPV1 block) — Succinct's official v6.1.0 verifier, hash-pinned, run locally | the program's vkey |
 
 ```bash
 # clone @ an exact ref and run its tests yourself — the atomic recomputation
@@ -88,6 +89,7 @@ bin/recompute-storage-proof <rpc> <block> <address> <slot> [expected]
 
 # an event the trustless way — rebuild the receipt trie vs receiptsRoot, confirm the log
 bin/recompute-receipt-proof <rpc> <block> <txhash|index> [<log_address> <topic0>]
+bin/recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]
 ```
 
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC
