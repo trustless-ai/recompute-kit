@@ -46,11 +46,16 @@ def load(arg):
     try: return pathlib.Path(arg).read_bytes()
     except OSError as e: print("cannot read", arg, e); sys.exit(64)
 
+FPV1_SCHEMA = 1   # the only FPV1 layout this decoder knows; any other version is not decoded
+
 def fpv1(pv):
-    """Decode a FlashProve FPV1 block (fixed offsets, big-endian), or None."""
+    """Decode a FlashProve FPV1 block (fixed offsets, big-endian), or None. A block with another schema
+    version is returned as {"schema_version": n, "supported": False} and its fields are not read."""
     if len(pv) < 128 or pv[:4] != b"FPV1": return None
     be = lambda a, b: int.from_bytes(pv[a:b], "big")
-    return {"schema_version": be(4, 6), "verdict": VERDICTS.get(pv[8], f"UNSPECIFIED({pv[8]})"), "call_status": be(10, 12),
+    if be(4, 6) != FPV1_SCHEMA: return {"schema_version": be(4, 6), "supported": False, "length": len(pv)}
+    return {"schema_version": be(4, 6), "supported": True, "verdict_code": pv[8], "verdict_known": pv[8] in VERDICTS,
+            "verdict": VERDICTS.get(pv[8], f"UNSPECIFIED({pv[8]})"), "call_status": be(10, 12),
             "result_v1_status": be(12, 16), "commitment_id": "0x" + pv[16:48].hex(), "input_digest": "0x" + pv[48:80].hex(),
             "result_v1_digest": "0x" + pv[80:112].hex(),
             "reserved_zero": pv[6:8] == b"\0\0" and pv[9] == 0 and pv[112:128] == b"\0" * 16, "length": len(pv)}
@@ -67,37 +72,80 @@ def workspace():
             dst.parent.mkdir(parents=True, exist_ok=True); dst.write_bytes(data)
         got = hashlib.sha256(dst.read_bytes()).hexdigest()
         if got != want: dst.unlink(); unverifiable(f"pinned source {path} hashes to {got}, expected {want}")
+    # The gas limit is pinned here, and FOUNDRY_*/DAPP_* overrides are dropped from forge's environment
+    # (run_verifier), so a starved run cannot be produced from outside and mistaken for a rejection.
     (CACHE / "foundry.toml").write_text('[profile.default]\nsrc = "src"\ntest = "test"\nlibs = []\nsolc = "0.8.20"\n'
-                                       'optimizer = true\noptimizer_runs = 200\nfs_permissions = [{ access = "read", path = "/" }]\n')
+                                       'optimizer = true\noptimizer_runs = 200\ngas_limit = "18446744073709551615"\n'
+                                       'fs_permissions = [{ access = "read", path = "/" }]\n')
     (CACHE / "test").mkdir(exist_ok=True)
     (CACHE / "test" / "Run.t.sol").write_text('''// SPDX-License-Identifier: CC0-1.0
 pragma solidity ^0.8.20;
 import {SP1Verifier} from "../src/v6.1.0/SP1VerifierGroth16.sol";
 interface Vm { function envBytes32(string calldata) external view returns (bytes32);
                function envString(string calldata) external view returns (string memory);
-               function readFileBinary(string calldata) external view returns (bytes memory); }
+               function readFileBinary(string calldata) external view returns (bytes memory);
+               function toString(bytes calldata) external pure returns (string memory); }
+// setUp deploys the verifier: a failure there is a failure to PREPARE, never a rejection of the proof.
+// test_verify succeeds only if the verifier accepts. Otherwise it reverts with RK_REJECT:<selector> when
+// the official verifier rejected the proof with one of its own errors AND still had most of its gas
+// (a real rejection), or RK_INCONCLUSIVE:<...> for anything else, including running out of gas.
 contract Run {
     Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    SP1Verifier v;
+    function setUp() public { v = new SP1Verifier(); }
     function test_verify() public {
-        SP1Verifier v = new SP1Verifier();
-        v.verifyProof(vm.envBytes32("RK_VKEY"), vm.readFileBinary(vm.envString("RK_PV")), vm.readFileBinary(vm.envString("RK_PROOF")));
+        bytes32 k = vm.envBytes32("RK_VKEY"); bytes memory pv = vm.readFileBinary(vm.envString("RK_PV"));
+        bytes memory pr = vm.readFileBinary(vm.envString("RK_PROOF"));
+        uint256 g0 = gasleft();
+        try v.verifyProof(k, pv, pr) {
+        } catch (bytes memory err) {
+            if (gasleft() < g0 / 32) revert("RK_INCONCLUSIVE:gas");
+            bytes4 sel = err.length >= 4 ? bytes4(err) : bytes4(0);
+            if (sel == 0x988066a1 || sel == 0x09bde339 || sel == 0x7fcdd1f4 || sel == 0xa54f8e27
+                || sel == bytes4(keccak256("InvalidExitCode()")) || sel == bytes4(keccak256("InvalidVkRoot()"))
+                || sel == 0x08c379a0) revert(string.concat("RK_REJECT:", vm.toString(abi.encodePacked(sel))));
+            revert(string.concat("RK_INCONCLUSIVE:", vm.toString(abi.encodePacked(sel))));
+        }
     }
 }
 ''')
     return CACHE
 
 def run_verifier(ws, vkey, pv, proof):
-    """True: the official verifier accepted; False: it reverted. Tooling failure is UNVERIFIABLE."""
+    """True: the official verifier accepted. False: it rejected the proof (one of its own errors, with gas
+    to spare). Anything else (setup failure, timeout, unreadable forge output, a starved or unknown
+    revert) is UNVERIFIABLE: a failure to run the check is never a verdict on the proof."""
     with tempfile.TemporaryDirectory() as t:
         p1, p2 = pathlib.Path(t, "pv.bin"), pathlib.Path(t, "proof.bin"); p1.write_bytes(pv); p2.write_bytes(proof)
-        env = dict(os.environ, RK_VKEY="0x" + vkey.hex(), RK_PV=str(p1), RK_PROOF=str(p2))
-        r = subprocess.run(["forge", "test", "--root", str(ws), "--match-test", "test_verify", "--json"], capture_output=True, text=True, env=env, timeout=600)
-    try: res = json.loads(r.stdout[r.stdout.index("{"):])
-    except Exception: unverifiable(f"forge did not run (exit {r.returncode}): {(r.stderr or r.stdout)[-400:].strip()}")
-    status = [t["status"] for suite in res.values() for t in suite["test_results"].values()]
-    if status == ["Success"]: return True
-    if status == ["Failure"]: return False
-    unverifiable(f"unexpected forge result {status}")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("FOUNDRY_", "DAPP_"))}
+        env.update(RK_VKEY="0x" + vkey.hex(), RK_PV=str(p1), RK_PROOF=str(p2))
+        try:
+            r = subprocess.run(["forge", "test", "--root", str(ws), "--match-test", "test_verify", "--json"],
+                               capture_output=True, text=True, env=env, timeout=600)
+        except subprocess.TimeoutExpired:
+            unverifiable("forge timed out (600 s) before giving a result")
+    try:
+        res = json.loads(r.stdout[r.stdout.index("{"):])
+        tests = {name: t for suite in res.values() for name, t in suite["test_results"].items()}
+    except Exception:
+        unverifiable(f"forge did not produce a readable result (exit {r.returncode}): {(r.stderr or r.stdout)[-400:].strip()}")
+    if "setUp()" in tests and tests["setUp()"].get("status") != "Success":
+        unverifiable(f"verifier setup failed before any proof check: {tests['setUp()'].get('reason')}")
+    t = tests.get("test_verify()")
+    if not t: unverifiable(f"forge reported no result for the verification: {sorted(tests)}")
+    if t.get("status") == "Success": return True
+    reason = str(t.get("reason") or "")
+    if t.get("status") == "Failure" and "RK_REJECT:" in reason: return False
+    unverifiable(f"verification did not complete: {reason or t.get('status')}")
+
+def tamper_cases(vk, pv, proof):
+    """The selftest's tampered copies. Each flips one bit, so each differs from the original whatever
+    the byte held (setting a value could leave the input unchanged if it was already there)."""
+    flip = lambda b, i: b[:i] + bytes([b[i] ^ 1]) + b[i + 1:]
+    cases = {"public values, last byte": (vk, flip(pv, len(pv) - 1), proof), "vkey, last bit": (flip(vk, 31), pv, proof),
+             "proof word 4, one byte": (vk, pv, flip(proof, 200)), "nonce, last byte": (vk, pv, flip(proof, 99))}
+    assert all(c != (vk, pv, proof) for c in cases.values()), "a tampered copy equals the original"
+    return cases
 
 def main():
     a = [x for x in sys.argv[1:]]
@@ -120,9 +168,7 @@ def main():
     ws = workspace()
     ok = run_verifier(ws, vk, pv, proof)
     if "--selftest" in a:
-        flip = lambda b, i: b[:i] + bytes([b[i] ^ 1]) + b[i + 1:]
-        cases = {"public values, last byte": (vk, flip(pv, len(pv) - 1), proof), "vkey, last bit": (flip(vk, 31), pv, proof),
-                 "proof word 4, one byte": (vk, pv, flip(proof, 200)), "nonce": (vk, pv, proof[:99] + b"\x01" + proof[100:])}
+        cases = tamper_cases(vk, pv, proof)
         for name, (k, p, pr) in cases.items():
             if run_verifier(ws, k, p, pr): bad(f"selftest: the verifier ACCEPTED a tampered copy ({name})")
         print(f"selftest: {len(cases)}/{len(cases)} tampered copies rejected")
@@ -130,9 +176,15 @@ def main():
     print("✓ the official verifier accepts: the proof binds these exact public values to this program (vkey)")
 
     f = fpv1(pv)
+    if f and not f["supported"]:
+        print(f"FPV1 block: schema_version {f['schema_version']} is not a version this decoder knows; fields not decoded")
+        if opt("--expect-verdict") or opt("--expect-id") or opt("--expect-input-digest"):
+            unverifiable(f"--expect-* needs FPV1 schema {FPV1_SCHEMA}; this block is schema {f['schema_version']}")
+        print("✓ VERIFIED-GOOD (proof only; FPV1 content not decoded)"); sys.exit(0)
     if f:
         print("FPV1 block: " + " · ".join(f"{k} {v}" for k, v in f.items()))
         if not f["reserved_zero"]: bad("FPV1 reserved bytes are not zero")
+        if not f["verdict_known"]: bad(f"FPV1 verdict code {f['verdict_code']} is outside the schema's 1-5")
         if len(pv) != 128: print(f"  note: {len(pv) - 128} bytes follow the 128-byte block (pre-#8 guest layout)")
     if opt("--expect-verdict") or opt("--expect-id") or opt("--expect-input-digest"):
         if not f: bad("--expect-* given but the public values carry no FPV1 block")

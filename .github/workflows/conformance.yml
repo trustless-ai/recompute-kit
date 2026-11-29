@@ -121,6 +121,12 @@ jobs:
       - name: pq-key-binding-v1 — grade() must assert presence, not just value
         run: python3 tools/test_pq_v1_cutoff_grade_presence.py
 
+      # recompute-sp1-proof's classification without forge: a stand-in forge reports each outcome, and only a
+      # genuine verifier rejection may read as VERIFIED-BAD; a failed setup, a starved or unknown revert and
+      # unreadable output are UNVERIFIABLE (pipavlo82, PR #93). Also the FPV1 decoder and the selftest tampers.
+      - name: recompute-sp1-proof — classification, FPV1 decoder, selftest tampers (no forge needed)
+        run: python3 tools/test_recompute_sp1_proof_decode.py
+
       # Proves the job can actually go red, on every run, rather than trusting that it
       # would. A deliberately refuted vector must produce a non-zero exit AND be reported
       # as a suite failure — not as drift and not as a runner error. Without this a
