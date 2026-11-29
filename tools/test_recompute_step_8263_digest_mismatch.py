@@ -34,6 +34,8 @@ Each of these stays exit 2, UNVERIFIABLE:
   a mismatch line naming the digest that was supplied (it contradicts itself)
   two different mismatch lines, or the same line twice
   a mismatch line beside a "Success!" line, or beside a "Bitcoin block N has merkleroot" line
+Plus (follow-up at 725ca52) a mismatch beside "Pending confirmation", in either order, or beside any
+other line: the real client's mismatch output is that one stderr line and nothing on stdout.
 """
 import os
 import stat
@@ -96,6 +98,24 @@ CASES = [
      "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)\n"
      "Bitcoin block 840000 has merkleroot "
      "031b417c3a1828ddf3d6527fc210daafcc9218e81f98257f88d4d43bd7a5894f",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    # pipavlo82, follow-up at 725ca52: a mismatch beside a pending-confirmation message is not a single
+    # answer either. The real client prints the mismatch line alone (one stderr line, empty stdout), so
+    # any other output line, known or not, keeps the result UNVERIFIABLE.
+    ("mismatch-plus-pending",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)\n"
+     "Pending confirmation in Bitcoin blockchain",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    ("pending-plus-mismatch",
+     "Pending confirmation in Bitcoin blockchain\n"
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    ("mismatch-plus-unknown-line",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)\n"
+     "Calendar https://alice.btc.calendar.opentimestamps.org: some new status",
      1, "p.ots", True, 2, "UNVERIFIABLE"),
     ("pending", "Pending confirmation in Bitcoin blockchain", 1, "p.ots", True, 2, "UNVERIFIABLE"),
     ("no-output", "", 1, "p.ots", True, 2, "UNVERIFIABLE"),
