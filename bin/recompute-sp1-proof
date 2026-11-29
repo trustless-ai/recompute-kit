@@ -155,9 +155,17 @@ def run_verifier(ws, vkey, pv, proof):
         unverifiable(f"verifier setup failed before any proof check: {tests['setUp()'].get('reason')}")
     t = tests.get("test_verify()")
     if not t: unverifiable(f"forge reported no result for the verification: {sorted(tests)}")
-    if t.get("status") == "Success": return True
+    # A verdict needs the record and the process status to agree (pipavlo82, #93): forge exits 0 when
+    # every test passed and 1 when one failed. A Success record from a process that exited otherwise
+    # (or died by a signal, a negative returncode), or an RK_REJECT failure with any code but 1, is
+    # not a consistent result.
     reason = str(t.get("reason") or "")
-    if t.get("status") == "Failure" and "RK_REJECT:" in reason: return False
+    if t.get("status") == "Success":
+        if r.returncode == 0: return True
+        unverifiable(f"forge reported Success but exited {r.returncode}; the record and the process status disagree")
+    if t.get("status") == "Failure" and "RK_REJECT:" in reason:
+        if r.returncode == 1: return False
+        unverifiable(f"forge reported a rejection but exited {r.returncode}; the record and the process status disagree")
     unverifiable(f"verification did not complete: {reason or t.get('status')}")
 
 def tamper_cases(vk, pv, proof):

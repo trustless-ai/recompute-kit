@@ -50,8 +50,13 @@ def forge_is(script, plonk=False):
         r = subprocess.run([sys.executable, "-I", str(ROOT / "bin" / "recompute-sp1-proof"), *args],
                            capture_output=True, text=True, env=env, timeout=120)
         return r.returncode, r.stdout
-def forge_says(out):
-    return forge_is(("#!/bin/sh\n/bin/cat <<'JSON'\n" + out + "\nJSON\n").encode())[0]
+def forge_says(out, code=None):
+    """A stand-in forge that prints `out` and exits like real forge: 0 when every test passed, 1 when
+    one failed. `code` overrides that; "KILL" makes the process die by SIGKILL after printing."""
+    if code is None:
+        code = 1 if '"Failure"' in out else 0
+    tail = "kill -KILL $$\n" if code == "KILL" else f"exit {code}\n"
+    return forge_is(("#!/bin/sh\n/bin/cat <<'JSON'\n" + out + "\nJSON\n" + tail).encode())[0]
 suite = lambda tests: json.dumps({"test/Run.t.sol:Run": {"test_results": tests}})
 res = lambda status, reason=None: {"status": status, "reason": reason}
 for name, out, want in [
@@ -77,6 +82,24 @@ for name, out, want in [
 ]:
     rc = forge_says(out); check(f"stand-in forge, {name}: exit {rc} (want {want})", rc == want)
 
+# Process status must agree with the record (pipavlo82, #93 follow-up at 4bb15e0): a Success record
+# counts only when forge exited 0, an RK_REJECT failure only when it exited 1 (forge's code for a
+# failed test). An abnormal termination, or a code that contradicts the record, is UNVERIFIABLE.
+ok_rec = suite({"test_verify()": res("Success")})
+rej_rec = suite({"test_verify()": res("Failure", "RK_REJECT:0x7fcdd1f4")})
+for mode in ("groth16",):
+    for name, out, code, want in [
+        ("Success record, exit 0", ok_rec, 0, 0),
+        ("Success record, exit 1", ok_rec, 1, 2),
+        ("Success record, exit 2", ok_rec, 2, 2),
+        ("Success record, killed by SIGKILL", ok_rec, "KILL", 2),
+        ("RK_REJECT record, exit 1", rej_rec, 1, 1),
+        ("RK_REJECT record, exit 0", rej_rec, 0, 2),
+        ("RK_REJECT record, exit 134", rej_rec, 134, 2),
+        ("RK_REJECT record, killed by SIGKILL", rej_rec, "KILL", 2),
+    ]:
+        rc = forge_says(out, code); check(f"{mode}: process status, {name}: exit {rc} (want {want})", rc == want)
+
 # Forge present on PATH but not runnable (pipavlo82, #93 follow-up): the exec bit is set, so
 # shutil.which finds it, but exec fails. That is a failure to run the check, never a rejection.
 for plonk in (False, True):
@@ -96,7 +119,7 @@ for plonk in (False, True):
 
 # Every exit 1 must carry the tool's own VERIFIED-BAD line, so a caller (the MCP wrapper) can tell a
 # verdict from a crash. Re-run the genuine rejection and check the line is there.
-rc, out = forge_is(("#!/bin/sh\n/bin/cat <<'JSON'\n" + suite({"test_verify()": res("Failure", "RK_REJECT:0x7fcdd1f4")}) + "\nJSON\n").encode())
+rc, out = forge_is(("#!/bin/sh\n/bin/cat <<'JSON'\n" + suite({"test_verify()": res("Failure", "RK_REJECT:0x7fcdd1f4")}) + "\nJSON\nexit 1\n").encode())
 check("genuine rejection prints the VERIFIED-BAD line", rc == 1 and "✗ VERIFIED-BAD" in out)
 
 # The MCP wrapper's mapping, without the mcp package: an exit code only counts as a verdict when the
@@ -112,6 +135,11 @@ for name, rc, out, want in [
     ("exit 0 without the line", 0, "", 2),
     ("exit 2", 2, "⊘ UNVERIFIABLE — forge timed out", 2),
     ("timeout (no exit code)", None, "", 2),
+    # both verdict lines, or a verdict line beside UNVERIFIABLE: ambiguous, whatever the exit code
+    ("exit 1 with both verdict lines", 1, "✓ VERIFIED-GOOD\n✗ VERIFIED-BAD — x", 2),
+    ("exit 0 with both verdict lines", 0, "✗ VERIFIED-BAD — x\n✓ VERIFIED-GOOD", 2),
+    ("exit 1 with VERIFIED-BAD and UNVERIFIABLE", 1, "⊘ UNVERIFIABLE — y\n✗ VERIFIED-BAD — x", 2),
+    ("exit 0 with VERIFIED-GOOD and UNVERIFIABLE", 0, "⊘ UNVERIFIABLE — y\n✓ VERIFIED-GOOD", 2),
 ]:
     got = sp1_rc(rc, out); check(f"MCP mapping, {name}: {got} (want {want})", got == want)
 print(f"{'FAIL' if fails else 'OK'}: {fails} failing check(s)")
