@@ -37,13 +37,21 @@ for nonce_byte in (0x00, 0x01, 0xff):
     check(f"all 4 tampered copies differ (nonce byte {nonce_byte:#04x})", len(cases) == 4 and all(c != (vk, pv, proof) for c in cases.values()))
 import json, os, stat, subprocess, tempfile
 VK = "0x" + "07" * 32; PV = "0x" + block().hex(); PROOF = "0x4388a21c" + "00" * 352
-def forge_says(out):
+PLONK_PROOF = "0x5a093a2f" + "00" * 960
+def forge_is(script, plonk=False):
+    """Run the tool with `script` (bytes) as the `forge` on PATH; return (exit code, stdout)."""
+    args = [VK, PV, PLONK_PROOF, "--plonk"] if plonk else [VK, PV, PROOF]
     with tempfile.TemporaryDirectory() as d:
-        stub = pathlib.Path(d, "forge"); stub.write_text("#!/bin/sh\ncat <<'JSON'\n" + out + "\nJSON\n")
+        stub = pathlib.Path(d, "forge"); stub.write_bytes(script)
         stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
-        env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], RECOMPUTE_KIT_CACHE=str(pathlib.Path(d, "cache")))
-        return subprocess.run([sys.executable, "-I", str(ROOT / "bin" / "recompute-sp1-proof"), VK, PV, PROOF],
-                              capture_output=True, text=True, env=env, timeout=120).returncode
+        # PATH holds only the stub: when a stub cannot be executed, subprocess moves on to the next
+        # `forge` on PATH, and a real Foundry install (as in CI) would then answer instead.
+        env = dict(os.environ, PATH=d, RECOMPUTE_KIT_CACHE=str(pathlib.Path(d, "cache")))
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "bin" / "recompute-sp1-proof"), *args],
+                           capture_output=True, text=True, env=env, timeout=120)
+        return r.returncode, r.stdout
+def forge_says(out):
+    return forge_is(("#!/bin/sh\n/bin/cat <<'JSON'\n" + out + "\nJSON\n").encode())[0]
 suite = lambda tests: json.dumps({"test/Run.t.sol:Run": {"test_results": tests}})
 res = lambda status, reason=None: {"status": status, "reason": reason}
 for name, out, want in [
@@ -56,7 +64,55 @@ for name, out, want in [
     ("no test_verify result", suite({"constructor()": res("Failure", "OutOfGas")}), 2),
     ("unreadable output", "not json at all", 2),
     ("JSON of the wrong shape", json.dumps({"x": 1}), 2),
+    # Structurally malformed records (pipavlo82, #93 follow-up at d0e464d): parseable JSON whose
+    # records are not what forge writes must never crash into exit 1.
+    ("top level is a list", json.dumps([{"test_results": {}}]), 2),
+    ("suite is not an object", json.dumps({"test/Run.t.sol:Run": "x"}), 2),
+    ("test_results is a list", json.dumps({"test/Run.t.sol:Run": {"test_results": ["test_verify()"]}}), 2),
+    ("test_verify record is a string", suite({"test_verify()": "Failure"}), 2),
+    ("setUp record is a string", suite({"setUp()": "Failure", "test_verify()": res("Success")}), 2),
+    ("status is not a string", suite({"test_verify()": {"status": 1, "reason": "RK_REJECT:0x7fcdd1f4"}}), 2),
+    ("record without a status", suite({"test_verify()": {"reason": "RK_REJECT:0x7fcdd1f4"}}), 2),
+    ("empty object", "{}", 2),
 ]:
     rc = forge_says(out); check(f"stand-in forge, {name}: exit {rc} (want {want})", rc == want)
+
+# Forge present on PATH but not runnable (pipavlo82, #93 follow-up): the exec bit is set, so
+# shutil.which finds it, but exec fails. That is a failure to run the check, never a rejection.
+for plonk in (False, True):
+    mode = "plonk" if plonk else "groth16"
+    for name, script in [("interpreter missing", b"#!/nonexistent/interpreter\n"),
+                         ("not an executable format", b"\x00\x01\x02 not a program\n")]:
+        rc, out = forge_is(script, plonk)
+        check(f"{mode}: forge present but not runnable ({name}): exit {rc} (want 2), says UNVERIFIABLE",
+              rc == 2 and "UNVERIFIABLE" in out)
+    # pipavlo82, #94 at 67f2039: the malformed-record paths reproduce in Plonk mode too.
+    for name, out_json, want in [("test_verify record is a string", suite({"test_verify()": "Failure"}), 2),
+                                 ("setUp record is a string", suite({"setUp()": "Failure"}), 2),
+                                 ("genuine rejection", suite({"test_verify()": res("Failure", "RK_REJECT:0x08c379a0")}), 1),
+                                 ("success", suite({"test_verify()": res("Success")}), 0)]:
+        rc, _ = forge_is(("#!/bin/sh\n/bin/cat <<'JSON'\n" + out_json + "\nJSON\n").encode(), plonk)
+        check(f"{mode}: stand-in forge, {name}: exit {rc} (want {want})", rc == want)
+
+# Every exit 1 must carry the tool's own VERIFIED-BAD line, so a caller (the MCP wrapper) can tell a
+# verdict from a crash. Re-run the genuine rejection and check the line is there.
+rc, out = forge_is(("#!/bin/sh\n/bin/cat <<'JSON'\n" + suite({"test_verify()": res("Failure", "RK_REJECT:0x7fcdd1f4")}) + "\nJSON\n").encode())
+check("genuine rejection prints the VERIFIED-BAD line", rc == 1 and "✗ VERIFIED-BAD" in out)
+
+# The MCP wrapper's mapping, without the mcp package: an exit code only counts as a verdict when the
+# tool printed the matching verdict line; anything else (a crash, a timeout) is unverifiable.
+import ast
+src = (ROOT / "mcp" / "server.py").read_text()
+fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_sp1_rc")
+ns = {}; exec(compile(ast.Module([fn], []), "server.py:_sp1_rc", "exec"), ns); sp1_rc = ns["_sp1_rc"]
+for name, rc, out, want in [
+    ("exit 1 with VERIFIED-BAD line", 1, "✗ VERIFIED-BAD — the official verifier rejects", 1),
+    ("exit 1 from a traceback", 1, "mode sp1-groth16.v0 …\n", 2),
+    ("exit 0 with VERIFIED-GOOD line", 0, "✓ VERIFIED-GOOD", 0),
+    ("exit 0 without the line", 0, "", 2),
+    ("exit 2", 2, "⊘ UNVERIFIABLE — forge timed out", 2),
+    ("timeout (no exit code)", None, "", 2),
+]:
+    got = sp1_rc(rc, out); check(f"MCP mapping, {name}: {got} (want {want})", got == want)
 print(f"{'FAIL' if fails else 'OK'}: {fails} failing check(s)")
 sys.exit(1 if fails else 0)

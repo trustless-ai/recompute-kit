@@ -212,6 +212,14 @@ def recompute_receipt_proof(rpc_url: str, block: str, target: str,
     }
 
 
+def _sp1_rc(rc, out: str) -> int:
+    """An exit code from recompute-sp1-proof counts as a verdict only with the tool's own verdict line.
+    A traceback also exits 1, and a failure to run the check must never read as a rejection."""
+    if rc == 1 and "✗ VERIFIED-BAD" in out: return 1
+    if rc == 0 and "✓ VERIFIED-GOOD" in out: return 0
+    return 2
+
+
 @mcp.tool()
 def recompute_sp1_proof(vkey: str, public_values_hex: str, proof_hex: str, expect_verdict: str = "",
                         expect_commitment_id: str = "", expect_input_digest: str = "", selftest: bool = False,
@@ -241,7 +249,11 @@ def recompute_sp1_proof(vkey: str, public_values_hex: str, proof_hex: str, expec
     if expect_input_digest: a += ["--expect-input-digest", expect_input_digest]
     if selftest: a.append("--selftest")
     if plonk: a.append("--plonk")
-    rc, out, err = _run("recompute-sp1-proof", *a, timeout=900)
+    try:
+        rc, out, err = _run("recompute-sp1-proof", *a, timeout=900)
+    except subprocess.TimeoutExpired:
+        rc, out, err = None, "", "recompute-sp1-proof timed out (900 s)"
+    rc = _sp1_rc(rc, out)
     return {**_verdict(rc, reversible), "mode": "sp1-plonk.v0" if plonk else "sp1-groth16.v0",
             "evidence": _tail(out + ("\n" + err if err.strip() else ""), 14)}
 
