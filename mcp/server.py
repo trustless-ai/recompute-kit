@@ -67,8 +67,28 @@ _SAFE_ARG = re.compile(r"^[A-Za-z0-9_./:@+,-]+(=[A-Za-z0-9_./:@+,-]+)?$")
 _SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 _SAFE_URL = re.compile(r"^https://([A-Za-z0-9.-]+)(:[0-9]{2,5})?/[A-Za-z0-9._~/-]+$")
 _CLONE_HOSTS = ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org", "git.sr.ht")
-# options that make a runner execute a named program / load caller code (Fede, PR #88 gap 2)
-_PROG_OPTS = re.compile(r"^(-[pcfro]|-exec|-toolexec|--exec|--config|--script-shell|--shell|--file|--makefile|--plugin|--require|--override-ini|--makefile)")  # short flags matched as prefix (glued forms, per Fede PR#88)
+# Options that make a runner execute a named program, load a config or plugin, or work from another
+# directory (Fede, PR #88). Long options are refused by name, with or without a glued "=value".
+_LONG_PROG_OPTS = re.compile(r"^--(exec|toolexec|config|config-path|script-shell|shell|file|makefile|plugin|require|"
+                             r"override-ini|eval|print|import|loader|experimental-loader|env-file|preload|prefix|cwd|"
+                             r"manifest-path|root|include-dir|directory)(=|$)")
+# Short options. For every runner but go, a single-dash token is a cluster of short flags (`-qp evil` is
+# -q plus -p evil, `-sf other.mk` is -s plus -f other.mk), so it is refused if ANY of its letters is one
+# of the runner's program/config/file/directory flags. A glued value is scanned too, so `-kpattern` is
+# refused even though its p is a value: refusing a benign command is the safe error here.
+_CLUSTER_LETTERS = {
+    "pytest": "pcfro", "python -m pytest": "pcfro", "python3 -m pytest": "pcfro",
+    "make test": "pcfroCEI",                       # -f file, -C dir, -E eval, -I include dir
+    "node --test": "pcfroei",                      # -r require, -e eval, -p print, -i REPL
+    "npm test": "pcfroeiC", "npm run test": "pcfroeiC", "pnpm test": "pcfroeiC", "yarn test": "pcfroeiC",
+    "bun test": "pcfroei",                         # -r preload
+    "npx hardhat test": "cC",                      # --config / -c
+    "cargo test": "CZ",                            # -C dir, -Z unstable (config, build wrappers); -p is a package
+    "forge test": "C",                             # -C contracts dir
+}
+# go uses single-dash words (-run, -race, -count=1, -cover): a letter rule would break it, so only the
+# options that run another program are refused, as whole words with one or two dashes.
+_GO_PROG_OPTS = re.compile(r"^--?(exec|toolexec)(=|$)")
 # KEY=program env/make overrides (SHELL=, CC=, LD_PRELOAD=, …)
 _ENV_OVERRIDE = re.compile(r"^[A-Z_][A-Z0-9_]*=")
 
@@ -104,8 +124,23 @@ def _check_repo_args(git_url: str, ref: str, test_cmd: str) -> str | None:
     for a in args:
         if not _SAFE_ARG.match(a):
             return "test_cmd arguments may only contain letters, digits and . _ / : = @ + , -"
-        if _PROG_OPTS.match(a) or _ENV_OVERRIDE.match(a):
-            return "test_cmd may not pass a runner option that names a program to run (%s)" % a
+        problem = _test_cmd_problem(runner, a)
+        if problem:
+            return "test_cmd may not pass a runner option that names a program, config or directory (%s: %s)" % (a, problem)
+    return None
+
+
+def _test_cmd_problem(runner: str, a: str) -> str | None:
+    if _ENV_OVERRIDE.match(a):
+        return "variable override"
+    if _LONG_PROG_OPTS.match(a):
+        return "option"
+    if runner == "go test":
+        return "option" if _GO_PROG_OPTS.match(a) else None
+    if a.startswith("-") and not a.startswith("--"):
+        bad = set(a[1:]) & set(_CLUSTER_LETTERS.get(runner, "pcfro"))
+        if bad:
+            return "short flag " + "".join(sorted(bad))
     return None
 
 
