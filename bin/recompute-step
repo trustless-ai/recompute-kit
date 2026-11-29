@@ -338,15 +338,19 @@ if proof.startswith("http"):
     except Exception as e: unverifiable(f"could not fetch the .ots proof: {e}")
 # OTS resolves the proof to a Bitcoin block + merkleroot (no local node)
 r = subprocess.run([ots, "--no-bitcoin", "verify", "-d", digest, pf], capture_output=True, text=True)
-out = r.stdout + r.stderr
-# A digest the proof does not commit to is a definitive negative: the proof was checked and it is for
-# something else. That is verified-bad, not "couldn't check" -- it must not fall through to the
-# unanchored/pending branch below, which is the only place UNVERIFIABLE belongs.
-if re.search(r"Digest provided does not match digest in timestamp", out):
-    print("✗ VERIFIED-BAD — the .ots proof commits to a different digest than the one given:\n" + out.strip()[-300:]); sys.exit(1)
-m = re.search(r"Bitcoin block (\d+) has merkleroot ([0-9a-fA-F]+)", out)
+# A digest the proof does not commit to is a determinate negative, not "couldn't check": the
+# client read the proof and the proof names a different digest. Classify it before the anchor
+# regex, or it falls through to UNVERIFIABLE with a "pending, or node unreachable" message.
+# Match the client's whole diagnostic line (otsclient cmds.py logs it on its own line, then exits 1),
+# never a substring: other errors echo the proof's filename, and a file named "...does not match
+# digest in timestamp.ots" that was never read must stay UNVERIFIABLE.
+OTS_DIGEST_MISMATCH = re.compile(r"^Digest provided does not match digest in timestamp, [0-9a-f]+ \([a-z0-9]+\)$", re.M)
+if r.returncode == 1 and OTS_DIGEST_MISMATCH.search(r.stderr):
+    print("✗ VERIFIED-BAD — the .ots proof commits to a different digest than the one supplied:\n" + (r.stdout + r.stderr).strip()[-300:])
+    sys.exit(1)
+m = re.search(r"Bitcoin block (\d+) has merkleroot ([0-9a-fA-F]+)", r.stdout + r.stderr)
 if not m:
-    unverifiable("OTS proof not yet anchored to a Bitcoin block (pending, or node unreachable):\n" + out[-300:])
+    unverifiable("OTS proof not yet anchored to a Bitcoin block (pending, or node unreachable):\n" + (r.stdout + r.stderr)[-300:])
 block, ots_root = int(m.group(1)), m.group(2).lower()
 # cross-check the merkleroot off a public explorer (no node, no trust in the ledger)
 try:
