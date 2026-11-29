@@ -110,6 +110,8 @@ for name, script in [("interpreter missing", b"#!/nonexistent/interpreter\n"),
 # verdict from a crash. Re-run the genuine rejection and check the line is there.
 rc, out = forge_is(("#!/bin/sh\n/bin/cat <<'JSON'\n" + suite({"test_verify()": res("Failure", "RK_REJECT:0x7fcdd1f4")}) + "\nJSON\nexit 1\n").encode())
 check("genuine rejection prints the VERIFIED-BAD line", rc == 1 and "✗ VERIFIED-BAD" in out)
+terminal = [ln for ln in out.splitlines() if ln.startswith(("✓ VERIFIED-GOOD", "✗ VERIFIED-BAD", "⊘ UNVERIFIABLE"))]
+check("the tool prints exactly one terminal verdict line", len(terminal) == 1)
 
 # The MCP wrapper's mapping, without the mcp package: an exit code only counts as a verdict when the
 # tool printed the matching verdict line; anything else (a crash, a timeout) is unverifiable.
@@ -129,6 +131,13 @@ for name, rc, out, want in [
     ("exit 0 with both verdict lines", 0, "✗ VERIFIED-BAD — x\n✓ VERIFIED-GOOD", 2),
     ("exit 1 with VERIFIED-BAD and UNVERIFIABLE", 1, "⊘ UNVERIFIABLE — y\n✗ VERIFIED-BAD — x", 2),
     ("exit 0 with VERIFIED-GOOD and UNVERIFIABLE", 0, "⊘ UNVERIFIABLE — y\n✓ VERIFIED-GOOD", 2),
+    # pipavlo82, #93 at 5e815f8: the tool prints its terminal verdict once and exits, so a repeated
+    # identical verdict line is not one clean run either.
+    ("exit 0 with VERIFIED-GOOD twice", 0, "✓ VERIFIED-GOOD\n✓ VERIFIED-GOOD", 2),
+    ("exit 1 with VERIFIED-BAD twice", 1, "✗ VERIFIED-BAD — x\n✗ VERIFIED-BAD — x", 2),
+    ("exit 2 with UNVERIFIABLE twice", 2, "⊘ UNVERIFIABLE — y\n⊘ UNVERIFIABLE — y", 2),
+    # a verdict word inside a non-terminal line does not count as a verdict line
+    ("exit 0, one GOOD line plus prose mentioning VERIFIED-BAD", 0, "note: a VERIFIED-BAD would mean x\n✓ VERIFIED-GOOD", 0),
 ]:
     got = sp1_rc(rc, out); check(f"MCP mapping, {name}: {got} (want {want})", got == want)
 print(f"{'FAIL' if fails else 'OK'}: {fails} failing check(s)")
