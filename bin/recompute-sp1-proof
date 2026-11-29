@@ -125,11 +125,21 @@ def run_verifier(ws, vkey, pv, proof):
                                capture_output=True, text=True, env=env, timeout=600)
         except subprocess.TimeoutExpired:
             unverifiable("forge timed out (600 s) before giving a result")
+        except OSError as e:  # on PATH but not runnable: missing interpreter, bad format, no permission
+            unverifiable(f"forge could not be run: {e}")
     try:
         res = json.loads(r.stdout[r.stdout.index("{"):])
-        tests = {name: t for suite in res.values() for name, t in suite["test_results"].items()}
-    except Exception:
-        unverifiable(f"forge did not produce a readable result (exit {r.returncode}): {(r.stderr or r.stdout)[-400:].strip()}")
+        if not isinstance(res, dict): raise ValueError("top level is not an object")
+        tests = {}
+        for suite in res.values():
+            results = suite.get("test_results") if isinstance(suite, dict) else None
+            if not isinstance(results, dict): raise ValueError("a suite has no test_results object")
+            for name, t in results.items():
+                if not isinstance(t, dict) or not isinstance(t.get("status"), str):
+                    raise ValueError(f"record {name!r} is not a forge test result")
+                tests[name] = t
+    except Exception as e:
+        unverifiable(f"forge did not produce a readable result (exit {r.returncode}; {e}): {(r.stderr or r.stdout)[-400:].strip()}")
     if "setUp()" in tests and tests["setUp()"].get("status") != "Success":
         unverifiable(f"verifier setup failed before any proof check: {tests['setUp()'].get('reason')}")
     t = tests.get("test_verify()")
@@ -197,4 +207,11 @@ def main():
     print("✓ VERIFIED-GOOD"); sys.exit(0)
 
 if __name__ == "__main__":
-    main()
+    # Python exits 1 on an uncaught exception, and 1 means VERIFIED-BAD here. Any crash is a failure to
+    # run the check, so it must leave as UNVERIFIABLE (2); only bad() may exit 1.
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException as e:
+        unverifiable(f"the tool failed before reaching a verdict: {type(e).__name__}: {e}")
