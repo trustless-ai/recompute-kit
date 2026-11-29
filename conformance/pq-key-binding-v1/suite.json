@@ -5,7 +5,7 @@
    "name": "cutoff",
    "vectors": {
     "path": "pq-key-binding-v1.cutoff-vectors.json",
-    "sha256": "1fc740a70592e38eb34f9d71b0d594d5f2830f7bee9b3b0ff09b8d3d89d146f9"
+    "sha256": "564edc17b2895ffa6222721d5ffbd9f7ee2cb0dea5319593e2ba0b9036289541"
    },
    "adapter": {
     "kind": "stdio",

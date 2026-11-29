@@ -1057,6 +1057,64 @@
     "evidence": "verified",
     "decision": "ADMIT"
    }
+  },
+  {
+   "name": "unproven artifact anchor, anchor_time null: unverifiable, the anchor guard runs before any timestamp is read",
+   "artifact": {
+    "anchor_time": null,
+    "anchored": false,
+    "pq_companion": null
+   },
+   "expected": {
+    "resolved": null,
+    "resolution_reason": "anchor_unavailable",
+    "rule": "anchor_unavailable",
+    "evidence": "unverifiable",
+    "decision": "REJECT"
+   }
+  },
+  {
+   "name": "unproven artifact anchor, anchor_time omitted: unverifiable, not a crash",
+   "artifact": {
+    "anchored": false,
+    "pq_companion": null
+   },
+   "expected": {
+    "resolved": null,
+    "resolution_reason": "anchor_unavailable",
+    "rule": "anchor_unavailable",
+    "evidence": "unverifiable",
+    "decision": "REJECT"
+   }
+  },
+  {
+   "name": "anchor claimed proven but anchor_time null: unverifiable, no time to apply any rule to",
+   "artifact": {
+    "anchor_time": null,
+    "anchored": true,
+    "pq_companion": null
+   },
+   "expected": {
+    "resolved": null,
+    "resolution_reason": "anchor_unavailable",
+    "rule": "anchor_unavailable",
+    "evidence": "unverifiable",
+    "decision": "REJECT"
+   }
+  },
+  {
+   "name": "anchor claimed proven but anchor_time omitted: unverifiable, not a crash",
+   "artifact": {
+    "anchored": true,
+    "pq_companion": null
+   },
+   "expected": {
+    "resolved": null,
+    "resolution_reason": "anchor_unavailable",
+    "rule": "anchor_unavailable",
+    "evidence": "unverifiable",
+    "decision": "REJECT"
+   }
   }
  ]
 }

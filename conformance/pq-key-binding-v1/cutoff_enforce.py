@@ -105,13 +105,20 @@ def project(evidence):
 
 
 def admit(bindings, consumer_cutoff, artifact):
-    at = artifact["anchor_time"]
     # UNPROVEN ARTIFACT ANCHOR. Every rule below is temporal, and anchor_time means nothing unless the
     # anchor is proven. Without that proof no state is resolved and no cutoff applies: unverifiable,
-    # never verified. Checked first, as PQCutoffEnforcer.sol does (anchorTime == 0).
+    # never verified. Checked first, as PQCutoffEnforcer.sol does (anchorTime == 0), and before any
+    # timestamp is read, so an omitted anchor_time takes the same path as anchor_time: null
+    # (pipavlo82, PR #91).
     if artifact.get("anchored") is not True:
         return {"resolved": None, "resolved_pq_pubkey": None, "resolution_reason": "anchor_unavailable",
                 "evidence": "unverifiable", "unverifiable_reason": "anchor_status_unknown",
+                "decision": project("unverifiable"), "rule": "anchor_unavailable"}
+    # A proven anchor with no usable time is still no time to apply a rule to: unverifiable, not a crash.
+    at = artifact.get("anchor_time")
+    if not isinstance(at, int) or isinstance(at, bool):
+        return {"resolved": None, "resolved_pq_pubkey": None, "resolution_reason": "anchor_unavailable",
+                "evidence": "unverifiable", "unverifiable_reason": "anchor_time_missing",
                 "decision": project("unverifiable"), "rule": "anchor_unavailable"}
     # Fail-closed DEPENDENCY FAILURE: the chain could not be resolved (bindings is None / unavailable).
     # UNVERIFIABLE — never a silent admit. Distinct from a chain that resolved and is legitimately empty.
