@@ -213,6 +213,34 @@ def recompute_receipt_proof(rpc_url: str, block: str, target: str,
 
 
 @mcp.tool()
+def recompute_sp1_proof(vkey: str, public_values_hex: str, proof_hex: str, expect_verdict: str = "",
+                        expect_commitment_id: str = "", selftest: bool = False, reversible: bool = False) -> dict:
+    """Verify an SP1 Groth16 proof with Succinct's OFFICIAL verifier (mode sp1-groth16.v0:
+    sp1-contracts v6.1.0 @ 2ac5ecb, sources hash-pinned, solc 0.8.20, run locally under forge;
+    no chain, no RPC) and decode what it binds. If the public values carry a FlashProve FPV1
+    block, its verdict, status and digests are returned and the expect_* checks run on them.
+    Cheap: no proving or re-execution, only verification.
+
+    Args:
+        vkey: the program's 32-byte verifying key (0x…), e.g. FlashProve's programVKey.
+        public_values_hex: the SP1 public values (0x…).
+        proof_hex: the 356-byte v6.1.0 Groth16 proof (selector|exitCode|vkRoot|nonce|8 words).
+        expect_verdict: optional FPV1 verdict to require (YES, WITHIN_LIMITS, NO, …).
+        expect_commitment_id: optional FPV1 commitment_id to require (0x…).
+        selftest: also require the verifier to reject four tampered copies.
+        reversible: governs the UNVERIFIABLE gate.
+    Returns {verdict, pass, gate, mode, evidence}.
+    """
+    a = [vkey, public_values_hex, proof_hex]
+    if expect_verdict: a += ["--expect-verdict", expect_verdict]
+    if expect_commitment_id: a += ["--expect-id", expect_commitment_id]
+    if selftest: a.append("--selftest")
+    rc, out, err = _run("recompute-sp1-proof", *a, timeout=900)
+    return {**_verdict(rc, reversible), "mode": "sp1-groth16.v0",
+            "evidence": _tail(out + ("\n" + err if err.strip() else ""), 14)}
+
+
+@mcp.tool()
 def recompute_commitment(scheme: str, expect: str, args: list[str]) -> dict:
     """Recompute a digest from PUBLIC inputs and compare to a committed value — the
     family's verify-step ("recompute from public data, no trusted party") as a tool.
