@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-# recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]
+# recompute-sp1-proof <vkey> <public_values> <proof> [--plonk] [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]
 #
-# Verify an SP1 Groth16 proof with Succinct's OFFICIAL verifier contract, not a reimplementation,
-# and decode what it binds. Mode `sp1-groth16.v0`: succinctlabs/sp1-contracts v6.1.0 at tag commit
-# 2ac5ecb, sources fetched at that commit and checked against pinned SHA-256s, compiled with solc
-# 0.8.20 and run locally under forge (no chain, no RPC). Cheap: milliseconds once compiled.
+# Verify an SP1 Groth16 or Plonk proof with Succinct's OFFICIAL verifier contract, not a
+# reimplementation, and decode what it binds. Two modes, each pinned to one verifier version:
+#   sp1-groth16.v0 (default)  SP1VerifierGroth16 v6.1.0
+#   sp1-plonk.v0   (--plonk)  SP1VerifierPlonk   v6.1.0
+# Both from succinctlabs/sp1-contracts at tag commit 2ac5ecb, sources fetched at that commit and
+# checked against pinned SHA-256s, compiled with solc 0.8.20 and run locally under forge (no chain,
+# no RPC). Cheap: about a second once compiled.
 #
 #   recompute-sp1-proof 0x00077170…8f00 release/public_values.bin release/proof.bytes --expect-verdict YES
 #
-# <public_values> and <proof> are file paths or 0x-hex. The proof is the SP1 v6 Groth16 layout:
-# selector(4) | exitCode(32) | vkRoot(32) | nonce(32) | 8 x 32-byte proof words = 356 bytes. If the
+# <public_values> and <proof> are file paths or 0x-hex. The proof is the SP1 v6 layout:
+# selector(4) | exitCode(32) | vkRoot(32) | nonce(32) | the proof system's own proof
+# (Groth16: 8 x 32-byte words, 356 bytes in all; Plonk: 864 bytes, 964 in all). If the
 # public values start with a FlashProve FPV1 block (magic "FPV1"), its fields are decoded and the
 # optional --expect-* checks run against them.
 #
@@ -24,15 +28,22 @@
 # Tri-state exits: 0 verified-good · 1 verified-bad · 2 UNVERIFIABLE (tooling/pins unavailable) · 64 usage
 import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, urllib.request
 
-MODE = "sp1-groth16.v0"
 COMMIT = "2ac5ecbbe473421a963d67e55f182e9a36576f7c"   # sp1-contracts: "feat: add v6.1.0 verifier contracts (#75)"
-PINS = {  # path in sp1-contracts -> SHA-256 of the file at COMMIT
-    "contracts/src/ISP1Verifier.sol": "9e918032a5aa799c1319b14b013154d6a40ca6e5f2267c9f540560abd7fd7689",
-    "contracts/src/v6.1.0/SP1VerifierGroth16.sol": "48e1db5baca3b102242ebd88280b3689a088076688146cd0d98876f5dacb76d0",
-    "contracts/src/v6.1.0/Groth16Verifier.sol": "d5e777120d9f675aefcc8c0c8786d4043acb8e063646e60818564b44fb2ec457",
+ISP1 = ("contracts/src/ISP1Verifier.sol", "9e918032a5aa799c1319b14b013154d6a40ca6e5f2267c9f540560abd7fd7689")
+# One mode per pinned verifier version (WG, 29 Nov): a new verifier version is a new mode, never a change here.
+MODES = {
+    "sp1-groth16.v0": {"main": "SP1VerifierGroth16.sol", "selector": "4388a21c", "proof_len": 4 + 32 * 3 + 32 * 8,
+        "pins": {"contracts/src/v6.1.0/SP1VerifierGroth16.sol": "48e1db5baca3b102242ebd88280b3689a088076688146cd0d98876f5dacb76d0",
+                 "contracts/src/v6.1.0/Groth16Verifier.sol": "d5e777120d9f675aefcc8c0c8786d4043acb8e063646e60818564b44fb2ec457"}},
+    "sp1-plonk.v0": {"main": "SP1VerifierPlonk.sol", "selector": "5a093a2f", "proof_len": 4 + 32 * 3 + 0x300 + 1 * 0x60,
+        "pins": {"contracts/src/v6.1.0/SP1VerifierPlonk.sol": "23484564ed34dd6b083f591d52c311a5567951f32b2322e7036e804cc782dd04",
+                 "contracts/src/v6.1.0/PlonkVerifier.sol": "0263d7fd2b47d41798ac6093188cc39a7cf1c9bfbd4cde6294f3999c41bbd6f9"}},
 }
-SELECTOR = "4388a21c"   # bytes4(VERIFIER_HASH()) of SP1VerifierGroth16 v6.1.0
-PROOF_LEN = 4 + 32 * 3 + 32 * 8
+MODE = "sp1-plonk.v0" if "--plonk" in sys.argv else "sp1-groth16.v0"
+M = MODES[MODE]
+PINS = dict([ISP1], **M["pins"])
+SELECTOR = M["selector"]   # bytes4(VERIFIER_HASH()) of the mode's verifier
+PROOF_LEN = M["proof_len"]
 VERDICTS = {1: "YES", 2: "WITHIN_LIMITS", 3: "NO", 4: "NOT_A_VERIFICATION", 5: "NOT_CHECKED"}
 CACHE = pathlib.Path(os.environ.get("RECOMPUTE_KIT_CACHE", pathlib.Path.home() / ".cache" / "recompute-kit")) / MODE
 
@@ -72,7 +83,7 @@ def workspace():
     (CACHE / "test").mkdir(exist_ok=True)
     (CACHE / "test" / "Run.t.sol").write_text('''// SPDX-License-Identifier: CC0-1.0
 pragma solidity ^0.8.20;
-import {SP1Verifier} from "../src/v6.1.0/SP1VerifierGroth16.sol";
+import {SP1Verifier} from "../src/v6.1.0/@@MAIN@@";
 interface Vm { function envBytes32(string calldata) external view returns (bytes32);
                function envString(string calldata) external view returns (string memory);
                function readFileBinary(string calldata) external view returns (bytes memory); }
@@ -83,7 +94,7 @@ contract Run {
         v.verifyProof(vm.envBytes32("RK_VKEY"), vm.readFileBinary(vm.envString("RK_PV")), vm.readFileBinary(vm.envString("RK_PROOF")));
     }
 }
-''')
+'''.replace("@@MAIN@@", M["main"]))
     return CACHE
 
 def run_verifier(ws, vkey, pv, proof):
@@ -100,21 +111,22 @@ def run_verifier(ws, vkey, pv, proof):
     unverifiable(f"unexpected forge result {status}")
 
 def main():
-    a = [x for x in sys.argv[1:]]
+    a = [x for x in sys.argv[1:] if x != "--plonk"]
     if len(a) < 3 or a[0] in ("-h", "--help"):
-        print("usage: recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]"); sys.exit(64)
+        print("usage: recompute-sp1-proof <vkey> <public_values> <proof> [--plonk] [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]"); sys.exit(64)
     opt = lambda k: a[a.index(k) + 1] if k in a else None
     vk = load(a[0]); pv = load(a[1]); proof = load(a[2])
     if len(vk) != 32: print("vkey must be 32 bytes"); sys.exit(64)
     if shutil.which("forge") is None: unverifiable("forge (Foundry) not installed")
 
-    print(f"mode {MODE}: sp1-contracts v6.1.0 @ {COMMIT[:7]}, SP1VerifierGroth16, solc 0.8.20")
+    print(f"mode {MODE}: sp1-contracts v6.1.0 @ {COMMIT[:7]}, {M['main'][:-4]}, solc 0.8.20")
     print("scope: proof verification only (not guest re-execution, not claim eligibility); vkey as pinned by the caller")
     print(f"vkey 0x{vk.hex()} · public values {len(pv)} B (sha256 {hashlib.sha256(pv).hexdigest()[:16]}…) · proof {len(proof)} B")
     # Structure first; the verifier decides validity, these only say why a proof cannot be this mode's.
-    if len(proof) != PROOF_LEN: bad(f"proof is {len(proof)} bytes, the v6.1.0 Groth16 layout is {PROOF_LEN}")
+    other = next((n for n, m in MODES.items() if n != MODE and proof[:4].hex() == m["selector"]), None)
     if proof[:4].hex() != SELECTOR:
-        unverifiable(f"proof selector {proof[:4].hex()} is not v6.1.0 Groth16 ({SELECTOR}); this mode cannot judge it")
+        unverifiable(f"proof selector {proof[:4].hex()} is not {MODE} ({SELECTOR})" + (f"; it is {other}, run that mode" if other else "") + "; this mode cannot judge it")
+    if len(proof) != PROOF_LEN: bad(f"proof is {len(proof)} bytes, the {MODE} layout is {PROOF_LEN}")
     print(f"proof: selector {SELECTOR} · exitCode {int.from_bytes(proof[4:36], 'big')} · vkRoot 0x{proof[36:68].hex()[:16]}… · nonce {int.from_bytes(proof[68:100], 'big')}")
 
     ws = workspace()
