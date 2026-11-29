@@ -322,11 +322,15 @@ PYEOF
 
   8263/precedence)
     digest="${2:?need OTS digest (event_id stamped)}"; proof="${3:?need .ots proof url or file}"
-    outcome="${4:-}"
-    python3 - "$digest" "$proof" "$outcome" <<'PY'
+    has_outcome=0; outcome=""
+    if [ "$#" -ge 4 ]; then has_outcome=1; outcome="$4"; fi
+    python3 - "$digest" "$proof" "$has_outcome" "$outcome" <<'PY'
 import sys, os, re, json, shutil, subprocess, tempfile, urllib.request
 def unverifiable(msg): print("⊘ UNVERIFIABLE —", msg); sys.exit(2)   # couldn't check ≠ verified-bad
-digest, proof, outcome = sys.argv[1], sys.argv[2], (sys.argv[3] or None)
+digest, proof, has_outcome, outcome = sys.argv[1], sys.argv[2], (sys.argv[3] == "1"), sys.argv[4]
+if has_outcome and not re.fullmatch(r"[0-9]+", outcome):
+    print(f"usage: recompute-step 8263/precedence <digest> <ots_proof_url_or_file> [outcome_timestamp] — outcome_timestamp must be a non-negative decimal integer (Unix seconds), got {outcome!r}", file=sys.stderr)
+    sys.exit(64)
 ots = shutil.which("ots") or os.path.expanduser("~/Library/Python/3.14/bin/ots")
 if not os.path.exists(ots) and not shutil.which("ots"):
     unverifiable("OpenTimestamps client not installed (pip install opentimestamps-client)")
@@ -356,9 +360,10 @@ print(f"explorer merkleroot: {exp_root}  (block {block})")
 print(f"block_time:          {block_time}")
 if ots_root != exp_root:
     print("✗ VERIFIED-BAD — OTS merkleroot ≠ explorer merkleroot (anchor not confirmed)"); sys.exit(1)
-if outcome:
-    strict = block_time < int(outcome)
-    print(f"strict precedence:   {block_time} < {outcome}  →  {strict}")
+if has_outcome:
+    outcome_ts = int(outcome)
+    strict = block_time < outcome_ts
+    print(f"strict precedence:   {block_time} < {outcome_ts}  →  {strict}")
     if not strict:
         print("✗ VERIFIED-BAD — anchor not strictly before the outcome"); sys.exit(1)
     print("✓ VERIFIED-GOOD — anchor Bitcoin-confirmed AND strictly precedes the outcome")
@@ -375,10 +380,15 @@ PY
     # data (that would be "the issuer's word"). Cross-checked against the block timestamp of the tx
     # that emitted the attestation (independent re-derivation) so no single read is trusted.
     uid="${2:?need attestation uid (bytes32)}"; outcome="${3:-}"; rpc="${4:-https://mainnet.base.org}"
-    python3 - "$uid" "$outcome" "$rpc" <<'PY'
-import sys, json, subprocess, urllib.request
+    has_outcome=0
+    if [ "$#" -eq 3 ] || { [ "$#" -ge 4 ] && [ -n "$outcome" ]; }; then has_outcome=1; fi
+    python3 - "$uid" "$has_outcome" "$outcome" "$rpc" <<'PY'
+import sys, re, json, subprocess, urllib.request
 def unverifiable(msg): print("⊘ UNVERIFIABLE —", msg); sys.exit(2)   # couldn't check ≠ verified-bad
-uid, outcome, rpc = sys.argv[1], (sys.argv[2] or None), sys.argv[3]
+uid, has_outcome, outcome, rpc = sys.argv[1], (sys.argv[2] == "1"), sys.argv[3], sys.argv[4]
+if has_outcome and not re.fullmatch(r"[0-9]+", outcome):
+    print(f"usage: recompute-step eas/precedence <attestation_uid> [outcome_timestamp] [rpc] — outcome_timestamp must be a non-negative decimal integer (Unix seconds), got {outcome!r}", file=sys.stderr)
+    sys.exit(64)
 EAS = "0x4200000000000000000000000000000000000021"  # canonical EAS on Base / all OP-stack
 STRUCT = "((bytes32,bytes32,uint64,uint64,uint64,bytes32,address,address,bool,bytes))"
 def cast(a):
@@ -419,9 +429,10 @@ print(f"attester:            {attester}")
 print(f"anchor committed_at: {anchor_time}   (on-chain block timestamp, EAS.getAttestation().time)")
 print(f"cross-check:         {xnote}")
 # 3) STRICT PRECEDENCE — committed_at < outcome
-if outcome:
-    strict = anchor_time < int(outcome)
-    print(f"strict precedence:   {anchor_time} < {outcome}  →  {strict}")
+if has_outcome:
+    outcome_ts = int(outcome)
+    strict = anchor_time < outcome_ts
+    print(f"strict precedence:   {anchor_time} < {outcome_ts}  →  {strict}")
     if not strict:
         print("✗ VERIFIED-BAD — anchor not strictly before the outcome"); sys.exit(1)
     print("✓ VERIFIED-GOOD — anchor on-chain-confirmed AND strictly precedes the outcome")
