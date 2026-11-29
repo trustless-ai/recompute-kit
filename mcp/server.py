@@ -215,8 +215,11 @@ def recompute_receipt_proof(rpc_url: str, block: str, target: str,
 def _sp1_rc(rc, out: str) -> int:
     """An exit code from recompute-sp1-proof counts as a verdict only with the tool's own verdict line.
     A traceback also exits 1, and a failure to run the check must never read as a rejection."""
-    if rc == 1 and "✗ VERIFIED-BAD" in out: return 1
-    if rc == 0 and "✓ VERIFIED-GOOD" in out: return 0
+    good, bad, unv = "✓ VERIFIED-GOOD" in out, "✗ VERIFIED-BAD" in out, "UNVERIFIABLE" in out
+    if (good + bad + unv) != 1:   # no verdict line, or more than one kind: ambiguous (pipavlo82, #93)
+        return 2
+    if rc == 1 and bad: return 1
+    if rc == 0 and good: return 0
     return 2
 
 
