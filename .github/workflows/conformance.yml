@@ -121,6 +121,18 @@ jobs:
       - name: pq-key-binding-v1 — grade() must assert presence, not just value
         run: python3 tools/test_pq_v1_cutoff_grade_presence.py
 
+      # recompute-sp1-proof runs Succinct's own SP1 verifier contracts (Groth16 and Plonk, v6.1.0,
+      # hash-pinned) under forge, so Foundry is a real dependency of this test, not a convenience.
+      # Without forge every case would be UNVERIFIABLE, and the test refuses to pass instead of
+      # skipping. The version is the one the vectors were checked with locally.
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+      - name: recompute-sp1-proof — real Groth16 and Plonk proofs, both modes, the negatives
+        run: |
+          forge --version
+          python3 tools/test_recompute_sp1_proof.py
+
       # Proves the job can actually go red, on every run, rather than trusting that it
       # would. A deliberately refuted vector must produce a non-zero exit AND be reported
       # as a suite failure — not as drift and not as a runner error. Without this a
