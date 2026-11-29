@@ -86,9 +86,11 @@ interface Vm { function envBytes32(string calldata) external view returns (bytes
                function readFileBinary(string calldata) external view returns (bytes memory);
                function toString(bytes calldata) external pure returns (string memory); }
 // setUp deploys the verifier: a failure there is a failure to PREPARE, never a rejection of the proof.
-// test_verify succeeds only if the verifier accepts. Otherwise it reverts with RK_REJECT:<selector> when
-// the official verifier rejected the proof with one of its own errors AND still had most of its gas
-// (a real rejection), or RK_INCONCLUSIVE:<...> for anything else, including running out of gas.
+// test_verify first requires a gas budget far above any SP1 verification (50M; one costs ~0.2-1M), so
+// the verifier cannot be starved. It succeeds only if the verifier accepts. Otherwise it reverts with
+// RK_REJECT:<selector> when the official verifier rejected the proof with one of its own errors (a real
+// rejection, even when a precompile fed an invalid point burned the gas forwarded to it), or
+// RK_INCONCLUSIVE:<...> for anything else: too little gas to start, or a revert it does not recognise.
 contract Run {
     Vm constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
     SP1Verifier v;
@@ -96,10 +98,9 @@ contract Run {
     function test_verify() public {
         bytes32 k = vm.envBytes32("RK_VKEY"); bytes memory pv = vm.readFileBinary(vm.envString("RK_PV"));
         bytes memory pr = vm.readFileBinary(vm.envString("RK_PROOF"));
-        uint256 g0 = gasleft();
+        if (gasleft() < 50_000_000) revert("RK_INCONCLUSIVE:gas");
         try v.verifyProof(k, pv, pr) {
         } catch (bytes memory err) {
-            if (gasleft() < g0 / 32) revert("RK_INCONCLUSIVE:gas");
             bytes4 sel = err.length >= 4 ? bytes4(err) : bytes4(0);
             if (sel == 0x988066a1 || sel == 0x09bde339 || sel == 0x7fcdd1f4 || sel == 0xa54f8e27
                 || sel == bytes4(keccak256("InvalidExitCode()")) || sel == bytes4(keccak256("InvalidVkRoot()"))
