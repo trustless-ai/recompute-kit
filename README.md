@@ -89,7 +89,7 @@ bin/recompute-storage-proof <rpc> <block> <address> <slot> [expected]
 
 # an event the trustless way — rebuild the receipt trie vs receiptsRoot, confirm the log
 bin/recompute-receipt-proof <rpc> <block> <txhash|index> [<log_address> <topic0>]
-bin/recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--selftest]
+bin/recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]
 ```
 
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC

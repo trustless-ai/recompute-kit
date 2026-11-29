@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--selftest]
+# recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]
 #
 # Verify an SP1 Groth16 proof with Succinct's OFFICIAL verifier contract, not a reimplementation,
 # and decode what it binds. Mode `sp1-groth16.v0`: succinctlabs/sp1-contracts v6.1.0 at tag commit
@@ -12,6 +12,11 @@
 # selector(4) | exitCode(32) | vkRoot(32) | nonce(32) | 8 x 32-byte proof words = 356 bytes. If the
 # public values start with a FlashProve FPV1 block (magic "FPV1"), its fields are decoded and the
 # optional --expect-* checks run against them.
+#
+# Scope (agreed in the WG, 29 Nov): this is PROOF VERIFICATION only. It is not re-execution of the guest
+# and not a judgment of whether the claim is eligible for anything. The vkey is a value the CALLER pins
+# independently (e.g. from a reviewed vkey record); it is never read from, or trusted because it travels
+# with, the proof. A new verifier version is a new mode (sp1-groth16.v1, …), never a silent change to v0.
 #
 # --selftest also runs four tampered copies (flipped public-values byte, wrong vkey, flipped proof
 # word, changed nonce) and requires the verifier to reject every one: the check must be able to fail.
@@ -97,13 +102,14 @@ def run_verifier(ws, vkey, pv, proof):
 def main():
     a = [x for x in sys.argv[1:]]
     if len(a) < 3 or a[0] in ("-h", "--help"):
-        print("usage: recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--selftest]"); sys.exit(64)
+        print("usage: recompute-sp1-proof <vkey> <public_values> <proof> [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]"); sys.exit(64)
     opt = lambda k: a[a.index(k) + 1] if k in a else None
     vk = load(a[0]); pv = load(a[1]); proof = load(a[2])
     if len(vk) != 32: print("vkey must be 32 bytes"); sys.exit(64)
     if shutil.which("forge") is None: unverifiable("forge (Foundry) not installed")
 
     print(f"mode {MODE}: sp1-contracts v6.1.0 @ {COMMIT[:7]}, SP1VerifierGroth16, solc 0.8.20")
+    print("scope: proof verification only (not guest re-execution, not claim eligibility); vkey as pinned by the caller")
     print(f"vkey 0x{vk.hex()} · public values {len(pv)} B (sha256 {hashlib.sha256(pv).hexdigest()[:16]}…) · proof {len(proof)} B")
     # Structure first; the verifier decides validity, these only say why a proof cannot be this mode's.
     if len(proof) != PROOF_LEN: bad(f"proof is {len(proof)} bytes, the v6.1.0 Groth16 layout is {PROOF_LEN}")
@@ -128,10 +134,12 @@ def main():
         print("FPV1 block: " + " · ".join(f"{k} {v}" for k, v in f.items()))
         if not f["reserved_zero"]: bad("FPV1 reserved bytes are not zero")
         if len(pv) != 128: print(f"  note: {len(pv) - 128} bytes follow the 128-byte block (pre-#8 guest layout)")
-    if opt("--expect-verdict") or opt("--expect-id"):
+    if opt("--expect-verdict") or opt("--expect-id") or opt("--expect-input-digest"):
         if not f: bad("--expect-* given but the public values carry no FPV1 block")
         if opt("--expect-verdict") and f["verdict"] != opt("--expect-verdict").upper(): bad(f"verdict is {f['verdict']}, expected {opt('--expect-verdict').upper()}")
         if opt("--expect-id") and f["commitment_id"] != opt("--expect-id").lower(): bad(f"commitment_id is {f['commitment_id']}, expected {opt('--expect-id').lower()}")
+        if opt("--expect-input-digest") and f["input_digest"] != opt("--expect-input-digest").lower():
+            bad(f"input_digest is {f['input_digest']}, expected {opt('--expect-input-digest').lower()}")
         print("✓ FPV1 expectations hold")
     print("✓ VERIFIED-GOOD"); sys.exit(0)
 
