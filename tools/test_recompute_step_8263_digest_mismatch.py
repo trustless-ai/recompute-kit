@@ -27,6 +27,13 @@ ripemd160, sha256, keccak256. Anything else stays exit 2, UNVERIFIABLE:
   64 hex, "unknown9"                -> unknown algorithm
   40 hex                (sha256)    -> wrong length for the algorithm
 A well-formed sha1 line stays VERIFIED-BAD, so the check is per algorithm, not sha256-only.
+
+Plus inconsistent diagnostics (pipavlo82, follow-up at 92f4e0d): the client prints the mismatch line
+once and exits, so the line is a negative result only as the client's single, self-consistent answer.
+Each of these stays exit 2, UNVERIFIABLE:
+  a mismatch line naming the digest that was supplied (it contradicts itself)
+  two different mismatch lines, or the same line twice
+  a mismatch line beside a "Success!" line, or beside a "Bitcoin block N has merkleroot" line
 """
 import os
 import stat
@@ -61,6 +68,34 @@ CASES = [
     ("malformed-length-for-algorithm",
      "Digest provided does not match digest in timestamp, "
      "a42205d7e39c684f0aa43f80fe7ea1aa8e180df9 (sha256)",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    # Inconsistent diagnostics (pipavlo82, follow-up at 92f4e0d): the line is only a negative result
+    # when it is the client's single, self-consistent answer. The real client prints it once and exits.
+    ("mismatch-echoes-supplied-digest",
+     f"Digest provided does not match digest in timestamp, {DIGEST} (sha256)",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    ("conflicting-two-mismatch-lines",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)\n"
+     "Digest provided does not match digest in timestamp, "
+     "b42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    ("repeated-mismatch-line",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)\n"
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    ("mismatch-plus-success",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)\n"
+     "Success! Bitcoin block 840000 attests existence as of 2024-04-20 CEST",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    ("mismatch-plus-anchor",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)\n"
+     "Bitcoin block 840000 has merkleroot "
+     "031b417c3a1828ddf3d6527fc210daafcc9218e81f98257f88d4d43bd7a5894f",
      1, "p.ots", True, 2, "UNVERIFIABLE"),
     ("pending", "Pending confirmation in Bitcoin blockchain", 1, "p.ots", True, 2, "UNVERIFIABLE"),
     ("no-output", "", 1, "p.ots", True, 2, "UNVERIFIABLE"),

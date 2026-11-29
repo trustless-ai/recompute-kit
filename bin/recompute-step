@@ -351,7 +351,21 @@ r = subprocess.run([ots, "--no-bitcoin", "verify", "-d", digest, pf], capture_ou
 # (pipavlo82, PR #90 review).
 OTS_FILE_HASH_HEX_LEN = {"sha1": 40, "ripemd160": 40, "sha256": 64, "keccak256": 64}
 OTS_DIGEST_MISMATCH = re.compile(r"^Digest provided does not match digest in timestamp, ([0-9a-f]+) \(([a-z0-9]+)\)$", re.M)
-mm = OTS_DIGEST_MISMATCH.search(r.stderr) if r.returncode == 1 else None
+# It is also only a verdict if it is the client's single, self-consistent answer (pipavlo82, PR #90
+# follow-up): the client prints it once and exits, so a second mismatch line, or a success or
+# Bitcoin-anchor line beside it, means the output does not establish a negative. A line that names
+# the very digest supplied contradicts itself ("does not match" X, where X is what was supplied).
+all_mm = list(OTS_DIGEST_MISMATCH.finditer(r.stderr)) if r.returncode == 1 else []
+mm = all_mm[0] if all_mm else None
+if mm:
+    supplied = digest.strip().lower().removeprefix("0x")
+    out_all = r.stdout + r.stderr
+    if len(all_mm) > 1 or len(OTS_DIGEST_MISMATCH.findall(r.stdout)) > 0:
+        unverifiable(f"{len(all_mm) + len(OTS_DIGEST_MISMATCH.findall(r.stdout))} OTS digest-mismatch lines; the client prints one, so this output is not a verdict:\n" + out_all.strip()[-300:])
+    if re.search(r"^Success!|Bitcoin block \d+ has merkleroot", out_all, re.M):
+        unverifiable("the OTS output reports a digest mismatch and an attestation together; not a verdict:\n" + out_all.strip()[-300:])
+    if mm.group(1) == supplied:
+        unverifiable("the OTS mismatch line names the digest that was supplied, so it contradicts itself; not a verdict:\n" + mm.group(0)[-200:])
 if mm and OTS_FILE_HASH_HEX_LEN.get(mm.group(2)) == len(mm.group(1)):
     print("✗ VERIFIED-BAD — the .ots proof commits to a different digest than the one supplied:\n" + (r.stdout + r.stderr).strip()[-300:])
     sys.exit(1)
