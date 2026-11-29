@@ -228,7 +228,7 @@ def _sp1_rc(rc, out: str) -> int:
 @mcp.tool()
 def recompute_sp1_proof(vkey: str, public_values_hex: str, proof_hex: str, expect_verdict: str = "",
                         expect_commitment_id: str = "", expect_input_digest: str = "", selftest: bool = False,
-                        reversible: bool = False) -> dict:
+                        plonk: bool = False, reversible: bool = False) -> dict:
     """Verify an SP1 Groth16 proof with Succinct's OFFICIAL verifier (mode sp1-groth16.v0:
     sp1-contracts v6.1.0 @ 2ac5ecb, sources hash-pinned, solc 0.8.20, run locally under forge;
     no chain, no RPC) and decode what it binds. If the public values carry a FlashProve FPV1
@@ -244,6 +244,7 @@ def recompute_sp1_proof(vkey: str, public_values_hex: str, proof_hex: str, expec
         expect_commitment_id: optional FPV1 commitment_id to require (0x…).
         expect_input_digest: optional FPV1 input_digest to require (0x…), e.g. recomputed from the inputs.
         selftest: also require the verifier to reject four tampered copies.
+        plonk: use mode sp1-plonk.v0 (SP1VerifierPlonk v6.1.0, 964-byte proof) instead of Groth16.
         reversible: governs the UNVERIFIABLE gate.
     Returns {verdict, pass, gate, mode, evidence}.
     """
@@ -252,12 +253,13 @@ def recompute_sp1_proof(vkey: str, public_values_hex: str, proof_hex: str, expec
     if expect_commitment_id: a += ["--expect-id", expect_commitment_id]
     if expect_input_digest: a += ["--expect-input-digest", expect_input_digest]
     if selftest: a.append("--selftest")
+    if plonk: a.append("--plonk")
     try:
         rc, out, err = _run("recompute-sp1-proof", *a, timeout=900)
     except subprocess.TimeoutExpired:
         rc, out, err = None, "", "recompute-sp1-proof timed out (900 s)"
     rc = _sp1_rc(rc, out)
-    return {**_verdict(rc, reversible), "mode": "sp1-groth16.v0",
+    return {**_verdict(rc, reversible), "mode": "sp1-plonk.v0" if plonk else "sp1-groth16.v0",
             "evidence": _tail(out + ("\n" + err if err.strip() else ""), 14)}
 
 
