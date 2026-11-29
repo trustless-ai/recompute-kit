@@ -19,6 +19,14 @@ The proof is never read in either, so both must stay exit 2, UNVERIFIABLE:
   missing file   -> argparse "can't open '<name>'" (client exits 2)
   invalid file   -> "Invalid timestamp file '<name>'" (client exits 1)
   not a proof    -> "Error! '<name>' is not a timestamp file." (client exits 1)
+
+Plus malformed mismatch lines (pipavlo82, second review): the line is only a verdict when its digest
+is lowercase hex of the length the named file-hash op produces, and the op is one of sha1,
+ripemd160, sha256, keccak256. Anything else stays exit 2, UNVERIFIABLE:
+  digest "f"            (sha256)    -> too short
+  64 hex, "unknown9"                -> unknown algorithm
+  40 hex                (sha256)    -> wrong length for the algorithm
+A well-formed sha1 line stays VERIFIED-BAD, so the check is per algorithm, not sha256-only.
 """
 import os
 import stat
@@ -39,6 +47,21 @@ CASES = [
      "Digest provided does not match digest in timestamp, "
      "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (sha256)",
      1, "p.ots", True, 1, "VERIFIED-BAD"),
+    ("mismatch-sha1",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df9 (sha1)",
+     1, "p.ots", True, 1, "VERIFIED-BAD"),
+    ("malformed-short-digest",
+     "Digest provided does not match digest in timestamp, f (sha256)",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    ("malformed-unknown-algorithm",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df93ff46e82b5bff95b70c663e9 (unknown9)",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
+    ("malformed-length-for-algorithm",
+     "Digest provided does not match digest in timestamp, "
+     "a42205d7e39c684f0aa43f80fe7ea1aa8e180df9 (sha256)",
+     1, "p.ots", True, 2, "UNVERIFIABLE"),
     ("pending", "Pending confirmation in Bitcoin blockchain", 1, "p.ots", True, 2, "UNVERIFIABLE"),
     ("no-output", "", 1, "p.ots", True, 2, "UNVERIFIABLE"),
     ("filename-missing",
