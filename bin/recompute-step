@@ -360,10 +360,13 @@ mm = all_mm[0] if all_mm else None
 if mm:
     supplied = digest.strip().lower().removeprefix("0x")
     out_all = r.stdout + r.stderr
-    if len(all_mm) > 1 or len(OTS_DIGEST_MISMATCH.findall(r.stdout)) > 0:
-        unverifiable(f"{len(all_mm) + len(OTS_DIGEST_MISMATCH.findall(r.stdout))} OTS digest-mismatch lines; the client prints one, so this output is not a verdict:\n" + out_all.strip()[-300:])
-    if re.search(r"^Success!|Bitcoin block \d+ has merkleroot", out_all, re.M):
-        unverifiable("the OTS output reports a digest mismatch and an attestation together; not a verdict:\n" + out_all.strip()[-300:])
+    # The real client's whole output on a mismatch is that one line on stderr, with stdout empty
+    # (checked against otsclient on ERC-8299 entry 38 with one digest nibble flipped). Any other
+    # line beside it (a second mismatch, Success!, an anchor, Pending confirmation, or anything
+    # else) means the output does not establish a single negative answer (pipavlo82, PR #90).
+    other = [ln for ln in out_all.splitlines() if ln.strip() and ln.strip() != mm.group(0).strip()]
+    if len(all_mm) > 1 or r.stdout.strip() or other:
+        unverifiable("the OTS output carries more than the client's single digest-mismatch line; not a verdict:\n" + out_all.strip()[-300:])
     if mm.group(1) == supplied:
         unverifiable("the OTS mismatch line names the digest that was supplied, so it contradicts itself; not a verdict:\n" + mm.group(0)[-200:])
 if mm and OTS_FILE_HASH_HEX_LEN.get(mm.group(2)) == len(mm.group(1)):
