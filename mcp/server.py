@@ -77,7 +77,10 @@ _LONG_PROG_OPTS = re.compile(r"^--(exec|toolexec|config|config-path|script-shell
                              # --userconfig/--globalconfig load a config that can set script-shell; cargo --target-dir
                              # and the report/cache paths below write wherever they point
                              r"config-file|basetemp|rootdir|confcutdir|userconfig|globalconfig|target-dir|"
-                             r"junitxml|junit-xml|log-file|cache-dir|cache-path|out)(=|$)")
+                             r"junitxml|junit-xml|log-file|cache-dir|cache-path|out|"
+                             # npm --cache, pnpm --store-dir and pytest-reportlog's --report-log (babyblueviper1 on
+                             # dea8378); yarn --cache-folder and pnpm --virtual-store-dir are the same class
+                             r"cache|store-dir|virtual-store-dir|cache-folder|report-log)(=|$)")
 # Short options. For every runner but go, a single-dash token is a cluster of short flags (`-qp evil` is
 # -q plus -p evil, `-sf other.mk` is -s plus -f other.mk), so it is refused if ANY of its letters is one
 # of the runner's program/config/file/directory flags. A glued value is scanned too, so `-kpattern` is

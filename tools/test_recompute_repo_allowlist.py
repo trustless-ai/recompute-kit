@@ -62,6 +62,10 @@ REFUSE = [
     # same class: report, log and cache paths written wherever they point
     "pytest --junitxml=/tmp/x.xml", "pytest --log-file /tmp/x", "pytest --confcutdir ..",
     "forge test --out /tmp/out", "forge test --cache-path /tmp/c",
+    # Fede on dea8378: three more paths written wherever they point, plus two of the same class
+    "npm test --cache=/tmp/x", "npm test --cache /tmp/x", "pnpm test --store-dir /tmp/x",
+    "pnpm test --store-dir=/tmp/x", "pytest --report-log=/tmp/x", "pytest --report-log /tmp/x",
+    "yarn test --cache-folder /tmp/x", "pnpm test --virtual-store-dir=/tmp/x",
 ]
 ALLOW = [
     "forge test", "forge test -vvv", "forge test --match-test test_verify",
