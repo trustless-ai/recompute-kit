@@ -71,7 +71,13 @@ _CLONE_HOSTS = ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org", "gi
 # directory (Fede, PR #88). Long options are refused by name, with or without a glued "=value".
 _LONG_PROG_OPTS = re.compile(r"^--(exec|toolexec|config|config-path|script-shell|shell|file|makefile|plugin|require|"
                              r"override-ini|eval|print|import|loader|experimental-loader|env-file|preload|prefix|cwd|"
-                             r"manifest-path|root|include-dir|directory)(=|$)")
+                             r"manifest-path|root|include-dir|directory|"
+                             # options that read a config or write/delete outside the checkout (babyblueviper1, PR #88):
+                             # pytest --config-file is -c's long form and --basetemp is cleared before the run; npm's
+                             # --userconfig/--globalconfig load a config that can set script-shell; cargo --target-dir
+                             # and the report/cache paths below write wherever they point
+                             r"config-file|basetemp|rootdir|confcutdir|userconfig|globalconfig|target-dir|"
+                             r"junitxml|junit-xml|log-file|cache-dir|cache-path|out)(=|$)")
 # Short options. For every runner but go, a single-dash token is a cluster of short flags (`-qp evil` is
 # -q plus -p evil, `-sf other.mk` is -s plus -f other.mk), so it is refused if ANY of its letters is one
 # of the runner's program/config/file/directory flags. A glued value is scanned too, so `-kpattern` is

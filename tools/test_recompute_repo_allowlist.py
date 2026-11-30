@@ -56,6 +56,12 @@ REFUSE = [
     "go test -exec=x", "go test -exec x", "go test --exec=x", "go test -toolexec x", "go test -toolexec=x",
     # environment / make variable overrides
     "make test SHELL=/bin/sh", "go test CGO_ENABLED=1",
+    # Fede's long-option counterexamples on 5fa2589: config files, paths outside the checkout
+    "pytest --config-file x", "pytest --config-file=x", "pytest --basetemp=/some/dir", "pytest --rootdir ..",
+    "npm test --userconfig ./x", "npm test --globalconfig=x", "cargo test --target-dir /tmp",
+    # same class: report, log and cache paths written wherever they point
+    "pytest --junitxml=/tmp/x.xml", "pytest --log-file /tmp/x", "pytest --confcutdir ..",
+    "forge test --out /tmp/out", "forge test --cache-path /tmp/c",
 ]
 ALLOW = [
     "forge test", "forge test -vvv", "forge test --match-test test_verify",
