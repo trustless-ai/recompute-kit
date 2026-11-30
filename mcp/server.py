@@ -282,6 +282,49 @@ def recompute_commitment(scheme: str, expect: str, args: list[str]) -> dict:
     }
 
 
+_STEP_GOOD = (
+    "✓ VERIFIED-GOOD", "VERIFIED-GOOD -", "✓ RECOMPUTED", "✓ STANDING",
+    "✓ VALUE-FIDELITY HOLDS", "✓ SEAM 4 HOLDS", "✓ CELL VERIFIED",
+)
+_STEP_BAD = (
+    "✗ VERIFIED-BAD", "VERIFIED-BAD -", "✗ MISMATCH", "✗ NOT STANDING",
+    "✗ RECOMPUTE FAILED", "✗ SEAM 4 FAILED", "✗ GATE REJECTED",
+    "✗ NOT LIFTABLE", "✗ CELL INVALID", "✗ strict parse —", "✗ content strict-parse —",
+)
+_STEP_UNV = ("⊘ UNVERIFIABLE", "… UNVERIFIABLE", "… no expected")
+
+
+def _step_compute_only(recipe: str, args: list[str] | tuple[str, ...]) -> bool:
+    """Four recipes omit their verdict line when called without an expected value to compare against."""
+    return (
+        (recipe in ("8004/agent-id", "ens/namehash") and len(args) == 1)
+        or (recipe == "scope/value-fidelity" and len(args) >= 1 and args[0] == "-")
+        or (recipe == "scope/contest-verify" and len(args) == 3)
+    )
+
+
+def _step_rc(rc, out: str, recipe: str = "", args: list[str] | tuple[str, ...] = ()) -> int:
+    """An exit 0/1 from recompute-step counts as a verdict only with a single matching terminal verdict line.
+    An uncaught exception or shell failure also exits 1, and a failure to run the check must never read as
+    verified-bad (#96 follow-up, pipavlo82). Usage exits (64, etc.) without verdict lines stay as-is so
+    _verdict() reports 'error'."""
+    if rc is None:
+        return 2
+    good = [ln for ln in out.splitlines() if ln.startswith(_STEP_GOOD)]
+    bad = [ln for ln in out.splitlines() if ln.startswith(_STEP_BAD)]
+    unv = [ln for ln in out.splitlines() if ln.startswith(_STEP_UNV)]
+    total = len(good) + len(bad) + len(unv)
+    if rc not in (0, 1, 2):
+        return rc if total == 0 else 2
+    if rc == 2:
+        return 2
+    if rc == 1:
+        return 1 if (total == 1 and len(bad) == 1) else 2
+    if total == 0 and _step_compute_only(recipe, args):
+        return 0
+    return 0 if (total == 1 and len(good) == 1) else 2
+
+
 @mcp.tool()
 def recompute_step(recipe: str = "list", args: list[str] = [], reversible: bool = False) -> dict:
     """Recompute a named step of the agent-standards flow from public inputs, composing
@@ -297,15 +340,22 @@ def recompute_step(recipe: str = "list", args: list[str] = [], reversible: bool 
             the materiality the completeness bond slashes on; tri-state via its guard-7 leg);
             8312/cap-conservation (reserved+confirmed ≤ cap, storage-proven vs stateRoot —
             the indexer-uncheatable audit half of the ERC-8312 cursor);
-            8263/precedence, scope/bond-standing (precedence + Layer-3 defense).
+            8263/precedence, eas/precedence, scope/bond-standing (precedence + Layer-3 defense;
+            precedence outcome_timestamp range: uint64 Unix seconds, 0..18446744073709551615).
         args: the recipe's inputs (see `list`).
         reversible: is the action being gated reversible? Governs the UNVERIFIABLE gate:
             False (default, safe) → fail-closed; True → annotate.
     Returns {recipe, verdict, pass, gate, evidence}. verdict ∈ verified-good /
     verified-bad / unverifiable — "couldn't check" is its own verdict, never a pass.
     """
-    rc, out, err = _run("recompute-step", recipe, *args)
-    v = _verdict(rc, reversible) if recipe != "list" else {"verdict": "n/a", "pass": rc == 0, "gate": "n/a"}
+    try:
+        rc, out, err = _run("recompute-step", recipe, *args)
+    except subprocess.TimeoutExpired:
+        rc, out, err = None, "", "recompute-step timed out (1200 s)"
+    if recipe == "list":
+        v = {"verdict": "n/a", "pass": rc == 0, "gate": "n/a"}
+    else:
+        v = _verdict(_step_rc(rc, out, recipe, args), reversible)
     return {
         "recipe": recipe, **v,
         "evidence": _tail(out + ("\n" + err if err.strip() else ""), 20),
