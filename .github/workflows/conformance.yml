@@ -106,6 +106,9 @@ jobs:
       # affirmative "non-conformant" for every multi-check suite on no evidence at all. The tool now
       # refuses what it cannot read with exit 2 and a sentence. This is the sweep that keeps it so,
       # over every manifest in the repo rather than the shapes we happened to know about.
+      - name: recompute_repo test_cmd — per-runner argument schema, tool unregistered
+        run: python3 tools/test_recompute_repo_allowlist.py
+
       - name: conformance-suite — refuse an unreadable manifest, never call it a refutation
         run: python3 tools/test_conformance_suite_shapes.py
 

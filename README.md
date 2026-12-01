@@ -179,11 +179,12 @@ because "no gate" and "green gate" must never read the same.
 
 ## MCP server
 
-`mcp/server.py` (FastMCP, streamable-HTTP on `:7079`) exposes all 9 tools — `recompute_repo`,
-`verify_claim`, `recheck_ci`, `recompute_onchain`, `recompute_commitment`,
+`mcp/server.py` (FastMCP, streamable-HTTP on `:7079`) exposes 8 tools — `verify_claim`, `recheck_ci`, `recompute_onchain`, `recompute_commitment`,
 `recompute_storage_proof`, `recompute_receipt_proof`, `recompute_step`, and `conformance_run`
 (grade a candidate against a hash-pinned suite) — each returning compact
-`{verdict, pass, gate, evidence}`. So an agent recomputes-don't-trusts automatically, and the
+`{verdict, pass, gate, evidence}`. `recompute_repo` is not registered: a test command runs whatever
+code the cloned repository ships, so it stays off until per-job isolation (a `--network none` worker)
+is enforced. The CLI `bin/recompute-repo` is unchanged. So an agent recomputes-don't-trusts automatically, and the
 mesh runs the kit **node-side** (not self-attested) as the always-on audit runtime.
 
 ```bash

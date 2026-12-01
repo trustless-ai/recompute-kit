@@ -53,7 +53,97 @@ def _verdict(rc: int, reversible: bool = False) -> dict:
     return {"verdict": v, "pass": rc == 0, "gate": gate}
 
 
-@mcp.tool()
+# 2026-11-08 incident + PR #88 review (Fede): test_cmd ran through a shell (arbitrary command execution),
+# and the runner still executes the caller's repo code with host-network reach. We can't fully net-isolate
+# the exec on this kernel (no unprivileged netns), so: allowlist test runners with plain args, refuse runner
+# options that name a program to run, allowlist clone hosts, and refuse any host that resolves to a private,
+# loopback, link-local or metadata address (closes the clone-side SSRF). Full isolation of the test step is a
+# deployment-level sidecar (--network none); see bin/recompute-repo and the PR discussion.
+import socket, ipaddress
+_SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
+_SAFE_URL = re.compile(r"^https://([A-Za-z0-9.-]+)(:[0-9]{2,5})?/[A-Za-z0-9._~/-]+$")
+_CLONE_HOSTS = ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org", "git.sr.ht")
+# Every suffix token must match a runner's grammar. Package scripts and npx
+# accept no caller arguments because downstream parsers vary by repository.
+_TEST_SELECTOR = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
+_LOCAL_TEST_PATH = r"(?:\./)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*/?"
+_GO_PACKAGE = r"(?:\.|\./(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*(?:\.\.\.|[A-Za-z0-9_][A-Za-z0-9_.-]*))"
+_PYTEST_FLAGS = (r"-(?:q{1,2}|v{1,3}|x|s)", _LOCAL_TEST_PATH + r"(?:::" + _TEST_SELECTOR + r")*")
+_PYTEST_VALUES = (r"(?:-k|-m)[ =]" + _TEST_SELECTOR,)
+# Each entry has one-token forms and two-token forms (also accepting =).
+_TEST_SCHEMAS = {
+    "forge test": ((r"-v{1,5}",), (r"--match-(?:test|contract)[ =]" + _TEST_SELECTOR,)),
+    "npm test": ((), ()),
+    "npm run test": ((), ()),
+    "pnpm test": ((), ()),
+    "yarn test": ((), ()),
+    "bun test": ((), ()),
+    "pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "python -m pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "python3 -m pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "cargo test": (
+        (r"--(?:workspace|lib|release|locked|offline)",),
+        (r"(?:-p|--package|--test)[ =]" + _TEST_SELECTOR,),
+    ),
+    "go test": (
+        (r"-(?:v|race|short|cover)", _GO_PACKAGE),
+        (r"-run[ =]" + _TEST_SELECTOR, r"-count[ =][0-9]{1,4}",
+         r"-timeout[ =][1-9][0-9]{0,4}(?:ms|s|m)"),
+    ),
+    "make test": ((r"-k", r"-j[1-9][0-9]?"), ()),
+    "npx hardhat test": ((), ()),
+    "node --test": ((_LOCAL_TEST_PATH,), ()),
+}
+
+
+def _host_is_internal(host: str) -> bool:
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception:
+        return True  # unresolvable → refuse
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return True
+    return False
+
+
+def _check_repo_args(git_url: str, ref: str, test_cmd: str) -> str | None:
+    m = _SAFE_URL.match(git_url or "")
+    if not m:
+        return "git_url must be a plain https URL"
+    host = m.group(1).lower()
+    if host not in _CLONE_HOSTS and not any(host.endswith("." + h) for h in _CLONE_HOSTS):
+        return "clone host not allowed; use one of: " + ", ".join(_CLONE_HOSTS)
+    if _host_is_internal(host):
+        return "clone host resolves to a private/loopback/link-local address"
+    if not _SAFE_REF.match(ref or ""):
+        return "ref must be a plain commit SHA, branch or tag"
+    cmd = " ".join((test_cmd or "").split())
+    runner = next((r for r in _TEST_SCHEMAS if cmd == r or cmd.startswith(r + " ")), None)
+    if not runner:
+        return "test_cmd must start with an allowlisted test runner: " + ", ".join(_TEST_SCHEMAS)
+    return _test_cmd_problem(runner, cmd[len(runner):].split())
+
+
+def _test_cmd_problem(runner: str, args: list[str]) -> str | None:
+    token_patterns, option_patterns = _TEST_SCHEMAS[runner]
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if any(re.fullmatch(pattern, token) for pattern in (*token_patterns, *option_patterns)):
+            index += 1
+            continue
+        if index + 1 < len(args):
+            pair = token + " " + args[index + 1]
+            if any(re.fullmatch(pattern, pair) for pattern in option_patterns):
+                index += 2
+                continue
+        return "test_cmd contains an argument outside the allowed syntax for " + runner
+    return None
+
+
+# Register only once an isolated execution backend is available.
 def recompute_repo(git_url: str, ref: str, test_cmd: str = "forge test") -> dict:
     """Clone a repo at an EXACT ref (commit SHA / branch / tag) and run its tests
     yourself — the atomic recomputation. Green only counts when it ran here.
@@ -61,10 +151,15 @@ def recompute_repo(git_url: str, ref: str, test_cmd: str = "forge test") -> dict
     Args:
         git_url: clone URL of the repo.
         ref: the exact ref to pin (SHA preferred; branch/tag ok).
-        test_cmd: command to run in the repo (default "forge test"; shell operators ok).
+        test_cmd: an allowlisted test runner with runner-specific arguments (default "forge test"; no shell operators).
+            Deliberate limits: pytest -k/-m take a single selector (no expressions such as "not slow"),
+            and go -run takes a plain name, not a regex.
     Returns {pass, sha, git_url, ref, command, evidence}.
     """
-    rc, out, err = _run("recompute-repo", git_url, ref, test_cmd)
+    problem = _check_repo_args(git_url, ref, test_cmd)
+    if problem:
+        return {"pass": False, "sha": None, "git_url": git_url, "ref": ref, "command": test_cmd, "evidence": "refused: " + problem}
+    rc, out, err = _run("recompute-repo", git_url, ref, " ".join(test_cmd.split()))
     m = re.search(r"@ ([0-9a-f]{7,40})", out)
     return {
         "pass": rc == 0,
