@@ -152,6 +152,8 @@ def recompute_repo(git_url: str, ref: str, test_cmd: str = "forge test") -> dict
         git_url: clone URL of the repo.
         ref: the exact ref to pin (SHA preferred; branch/tag ok).
         test_cmd: an allowlisted test runner with runner-specific arguments (default "forge test"; no shell operators).
+            Deliberate limits: pytest -k/-m take a single selector (no expressions such as "not slow"),
+            and go -run takes a plain name, not a regex.
     Returns {pass, sha, git_url, ref, command, evidence}.
     """
     problem = _check_repo_args(git_url, ref, test_cmd)
