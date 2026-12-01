@@ -60,46 +60,40 @@ def _verdict(rc: int, reversible: bool = False) -> dict:
 # loopback, link-local or metadata address (closes the clone-side SSRF). Full isolation of the test step is a
 # deployment-level sidecar (--network none); see bin/recompute-repo and the PR discussion.
 import socket, ipaddress
-_TEST_RUNNERS = ("forge test", "npm test", "npm run test", "pnpm test", "yarn test", "bun test", "pytest",
-                 "python -m pytest", "python3 -m pytest", "cargo test", "go test", "make test",
-                 "npx hardhat test", "node --test")
-_SAFE_ARG = re.compile(r"^[A-Za-z0-9_./:@+,-]+(=[A-Za-z0-9_./:@+,-]+)?$")
 _SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 _SAFE_URL = re.compile(r"^https://([A-Za-z0-9.-]+)(:[0-9]{2,5})?/[A-Za-z0-9._~/-]+$")
 _CLONE_HOSTS = ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org", "git.sr.ht")
-# Options that make a runner execute a named program, load a config or plugin, or work from another
-# directory (Fede, PR #88). Long options are refused by name, with or without a glued "=value".
-_LONG_PROG_OPTS = re.compile(r"^--(exec|toolexec|config|config-path|script-shell|shell|file|makefile|plugin|require|"
-                             r"override-ini|eval|print|import|loader|experimental-loader|env-file|preload|prefix|cwd|"
-                             r"manifest-path|root|include-dir|directory|"
-                             # options that read a config or write/delete outside the checkout (babyblueviper1, PR #88):
-                             # pytest --config-file is -c's long form and --basetemp is cleared before the run; npm's
-                             # --userconfig/--globalconfig load a config that can set script-shell; cargo --target-dir
-                             # and the report/cache paths below write wherever they point
-                             r"config-file|basetemp|rootdir|confcutdir|userconfig|globalconfig|target-dir|"
-                             r"junitxml|junit-xml|log-file|cache-dir|cache-path|out|"
-                             # npm --cache, pnpm --store-dir and pytest-reportlog's --report-log (babyblueviper1 on
-                             # dea8378); yarn --cache-folder and pnpm --virtual-store-dir are the same class
-                             r"cache|store-dir|virtual-store-dir|cache-folder|report-log)(=|$)")
-# Short options. For every runner but go, a single-dash token is a cluster of short flags (`-qp evil` is
-# -q plus -p evil, `-sf other.mk` is -s plus -f other.mk), so it is refused if ANY of its letters is one
-# of the runner's program/config/file/directory flags. A glued value is scanned too, so `-kpattern` is
-# refused even though its p is a value: refusing a benign command is the safe error here.
-_CLUSTER_LETTERS = {
-    "pytest": "pcfro", "python -m pytest": "pcfro", "python3 -m pytest": "pcfro",
-    "make test": "pcfroCEI",                       # -f file, -C dir, -E eval, -I include dir
-    "node --test": "pcfroei",                      # -r require, -e eval, -p print, -i REPL
-    "npm test": "pcfroeiC", "npm run test": "pcfroeiC", "pnpm test": "pcfroeiC", "yarn test": "pcfroeiC",
-    "bun test": "pcfroei",                         # -r preload
-    "npx hardhat test": "cC",                      # --config / -c
-    "cargo test": "CZ",                            # -C dir, -Z unstable (config, build wrappers); -p is a package
-    "forge test": "C",                             # -C contracts dir
+# Every suffix token must match a runner's grammar. Package scripts and npx
+# accept no caller arguments because downstream parsers vary by repository.
+_TEST_SELECTOR = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
+_LOCAL_TEST_PATH = r"(?:\./)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*/?"
+_GO_PACKAGE = r"(?:\.|\./(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*(?:\.\.\.|[A-Za-z0-9_][A-Za-z0-9_.-]*))"
+_PYTEST_FLAGS = (r"-(?:q{1,2}|v{1,3}|x|s)", _LOCAL_TEST_PATH + r"(?:::" + _TEST_SELECTOR + r")*")
+_PYTEST_VALUES = (r"(?:-k|-m)[ =]" + _TEST_SELECTOR,)
+# Each entry has one-token forms and two-token forms (also accepting =).
+_TEST_SCHEMAS = {
+    "forge test": ((r"-v{1,5}",), (r"--match-(?:test|contract)[ =]" + _TEST_SELECTOR,)),
+    "npm test": ((), ()),
+    "npm run test": ((), ()),
+    "pnpm test": ((), ()),
+    "yarn test": ((), ()),
+    "bun test": ((), ()),
+    "pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "python -m pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "python3 -m pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "cargo test": (
+        (r"--(?:workspace|lib|release|locked|offline)",),
+        (r"(?:-p|--package|--test)[ =]" + _TEST_SELECTOR,),
+    ),
+    "go test": (
+        (r"-(?:v|race|short|cover)", _GO_PACKAGE),
+        (r"-run[ =]" + _TEST_SELECTOR, r"-count[ =][0-9]{1,4}",
+         r"-timeout[ =][1-9][0-9]{0,4}(?:ms|s|m)"),
+    ),
+    "make test": ((r"-k", r"-j[1-9][0-9]?"), ()),
+    "npx hardhat test": ((), ()),
+    "node --test": ((_LOCAL_TEST_PATH,), ()),
 }
-# go uses single-dash words (-run, -race, -count=1, -cover): a letter rule would break it, so only the
-# options that run another program are refused, as whole words with one or two dashes.
-_GO_PROG_OPTS = re.compile(r"^--?(exec|toolexec)(=|$)")
-# KEY=program env/make overrides (SHELL=, CC=, LD_PRELOAD=, …)
-_ENV_OVERRIDE = re.compile(r"^[A-Z_][A-Z0-9_]*=")
 
 
 def _host_is_internal(host: str) -> bool:
@@ -126,34 +120,30 @@ def _check_repo_args(git_url: str, ref: str, test_cmd: str) -> str | None:
     if not _SAFE_REF.match(ref or ""):
         return "ref must be a plain commit SHA, branch or tag"
     cmd = " ".join((test_cmd or "").split())
-    runner = next((r for r in _TEST_RUNNERS if cmd == r or cmd.startswith(r + " ")), None)
+    runner = next((r for r in _TEST_SCHEMAS if cmd == r or cmd.startswith(r + " ")), None)
     if not runner:
-        return "test_cmd must start with an allowlisted test runner: " + ", ".join(_TEST_RUNNERS)
-    args = cmd[len(runner):].split()
-    for a in args:
-        if not _SAFE_ARG.match(a):
-            return "test_cmd arguments may only contain letters, digits and . _ / : = @ + , -"
-        problem = _test_cmd_problem(runner, a)
-        if problem:
-            return "test_cmd may not pass a runner option that names a program, config or directory (%s: %s)" % (a, problem)
+        return "test_cmd must start with an allowlisted test runner: " + ", ".join(_TEST_SCHEMAS)
+    return _test_cmd_problem(runner, cmd[len(runner):].split())
+
+
+def _test_cmd_problem(runner: str, args: list[str]) -> str | None:
+    token_patterns, option_patterns = _TEST_SCHEMAS[runner]
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if any(re.fullmatch(pattern, token) for pattern in (*token_patterns, *option_patterns)):
+            index += 1
+            continue
+        if index + 1 < len(args):
+            pair = token + " " + args[index + 1]
+            if any(re.fullmatch(pattern, pair) for pattern in option_patterns):
+                index += 2
+                continue
+        return "test_cmd contains an argument outside the allowed syntax for " + runner
     return None
 
 
-def _test_cmd_problem(runner: str, a: str) -> str | None:
-    if _ENV_OVERRIDE.match(a):
-        return "variable override"
-    if _LONG_PROG_OPTS.match(a):
-        return "option"
-    if runner == "go test":
-        return "option" if _GO_PROG_OPTS.match(a) else None
-    if a.startswith("-") and not a.startswith("--"):
-        bad = set(a[1:]) & set(_CLUSTER_LETTERS.get(runner, "pcfro"))
-        if bad:
-            return "short flag " + "".join(sorted(bad))
-    return None
-
-
-@mcp.tool()
+# Register only once an isolated execution backend is available.
 def recompute_repo(git_url: str, ref: str, test_cmd: str = "forge test") -> dict:
     """Clone a repo at an EXACT ref (commit SHA / branch / tag) and run its tests
     yourself — the atomic recomputation. Green only counts when it ran here.
@@ -161,7 +151,7 @@ def recompute_repo(git_url: str, ref: str, test_cmd: str = "forge test") -> dict
     Args:
         git_url: clone URL of the repo.
         ref: the exact ref to pin (SHA preferred; branch/tag ok).
-        test_cmd: an allowlisted test runner plus plain arguments (default "forge test"; no shell operators).
+        test_cmd: an allowlisted test runner with runner-specific arguments (default "forge test"; no shell operators).
     Returns {pass, sha, git_url, ref, command, evidence}.
     """
     problem = _check_repo_args(git_url, ref, test_cmd)

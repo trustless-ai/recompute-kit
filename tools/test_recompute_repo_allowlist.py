@@ -6,12 +6,7 @@ Runs without the mcp package and without network: the allowlist's constants and 
 of mcp/server.py with ast (the rest of the server needs starlette and other packages), and the
 clone-host DNS check is replaced, so only the test_cmd rules are exercised.
 
-  - babyblueviper1, PR #88 at d8feff3: clustered short flags passed, because the match only looked at the
-    first letter after the dash. `pytest -qp evil` loads plugin "evil"; `make -sf other.mk` runs other.mk.
-    For pytest, make, node and the package managers, a single-dash token is a cluster of short flags and
-    is refused if any of its letters names a program, config or file to load.
-  - go uses single-dash words (-run, -race, -count=1, -cover), so a letter rule would break it; for go only
-    -exec / -toolexec are refused, as whole words (glued with = too).
+The regression cases exercise the accepted argument grammar and its refusal boundaries.
 """
 import ast, pathlib, re, sys, types
 
@@ -52,7 +47,7 @@ REFUSE = [
     "npm test --script-shell=x", "npm test --prefix ..", "yarn test --cwd ..", "bun test --preload ./x.ts",
     "bun test -r ./x.ts", "cargo test --config x", "cargo test -Zunstable-options", "cargo test --manifest-path ../Cargo.toml",
     "forge test --root ..", "forge test --config-path x.toml", "npx hardhat test --config x.js",
-    # go: only -exec / -toolexec, in any spelling
+    # Go: program and toolchain selection are outside the accepted grammar
     "go test -exec=x", "go test -exec x", "go test --exec=x", "go test -toolexec x", "go test -toolexec=x",
     # environment / make variable overrides
     "make test SHELL=/bin/sh", "go test CGO_ENABLED=1",
@@ -76,6 +71,36 @@ ALLOW = [
     "node --test", "node --test test/", "npm test", "bun test", "npx hardhat test",
 ]
 
+# Synthetic arguments exercise the parser only. No runners or files are invoked.
+for runner in ns["_TEST_SCHEMAS"]:
+    REFUSE.extend([
+        f"{runner} --unknown-option",
+        f"{runner} --unknown-option=value",
+        f"{runner} -- example",
+        f"{runner} /example",
+        f"{runner} ./tests/../example",
+    ])
+
+REFUSE.extend([
+    "go test -run", "go test -run=", "go test -run -v",
+    "go test -count not-a-number", "go test -timeout=0s",
+    "go test -v=false", "go test --count=1",
+    "pytest -k", "pytest -m -q", "pytest -qv",
+    "forge test --match-test", "cargo test -p --lib",
+    "make test second-target", "npm test example", "bun test example",
+    "npx hardhat test example", "node --test file.js=example",
+    "pytest tests/test_unit.py; echo",
+])
+ALLOW.extend([
+    "go test -run=TestX -count 1 -timeout 60s -short ./pkg",
+    "pytest -qq tests/test_unit.py::TestSuite::test_case",
+    "python -m pytest -m=unit",
+    "forge test --match-contract=VerifierTest",
+    "cargo test --package mycrate --test smoke --locked",
+    "npm run test", "pnpm test", "yarn test",
+    "node --test ./test/check.test.js",
+])
+
 fails = 0
 def check(name, ok):
     global fails; fails += not ok; print(f"{'ok  ' if ok else 'FAIL'} {name}")
@@ -86,5 +111,7 @@ for cmd in REFUSE:
 for cmd in ALLOW:
     p = server._check_repo_args(URL, REF, cmd)
     check(f"allowed: {cmd!r}" + (f"  (refused: {p})" if p else ""), p is None)
+repo_tool = next(n for n in body if isinstance(n, ast.FunctionDef) and n.name == "recompute_repo")
+check("recompute_repo has no MCP registration decorator", not repo_tool.decorator_list)
 print(f"{'FAIL' if fails else 'OK'}: {fails} failing check(s)")
 sys.exit(1 if fails else 0)
