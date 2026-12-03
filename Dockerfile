@@ -30,7 +30,8 @@ RUN curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"
 ENV PATH="/opt/bun/bin:${PATH}"
 
 # MCP SDK + OpenTimestamps client (for the 8263/precedence recipe). Pinned: unpinned mcp now
-# resolves to 2.x, whose FastMCP->MCPServer rename breaks mcp/server.py at import.
+# resolves to 2.x, whose FastMCP->MCPServer rename breaks mcp/server.py at import. Exact pins
+# (stricter than main's "mcp<2", which this satisfies) so the image is reproducible.
 RUN pip install --no-cache-dir mcp==1.30.0 opentimestamps-client==0.8.0 pycryptodome==4.5.0
 
 WORKDIR /app

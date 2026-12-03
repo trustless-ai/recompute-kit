@@ -72,6 +72,7 @@ off-chain value can never manufacture a pass.
 | `recompute-commitment` | a digest — `keccak` / `keccak256(abi.encode(…))` | the committed value |
 | `recompute-storage-proof` | a storage value — `eth_getProof` MPT inclusion | the block's `stateRoot` |
 | `recompute-receipt-proof` | a log/event — the rebuilt receipt trie | the block's `receiptsRoot` |
+| `recompute-sp1-proof` | an SP1 Groth16 or Plonk proof (and a FlashProve FPV1 block) — Succinct's official v6.1.0 verifiers, hash-pinned, run locally | the program's vkey |
 
 ```bash
 # clone @ an exact ref and run its tests yourself — the atomic recomputation
@@ -88,6 +89,7 @@ bin/recompute-storage-proof <rpc> <block> <address> <slot> [expected]
 
 # an event the trustless way — rebuild the receipt trie vs receiptsRoot, confirm the log
 bin/recompute-receipt-proof <rpc> <block> <txhash|index> [<log_address> <topic0>]
+bin/recompute-sp1-proof <vkey> <public_values> <proof> [--plonk] [--expect-verdict NAME] [--expect-id 0x..] [--expect-input-digest 0x..] [--selftest]
 ```
 
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC
@@ -177,11 +179,12 @@ because "no gate" and "green gate" must never read the same.
 
 ## MCP server
 
-`mcp/server.py` (FastMCP, streamable-HTTP on `:7079`) exposes all 9 tools — `recompute_repo`,
-`verify_claim`, `recheck_ci`, `recompute_onchain`, `recompute_commitment`,
+`mcp/server.py` (FastMCP, streamable-HTTP on `:7079`) exposes 8 tools — `verify_claim`, `recheck_ci`, `recompute_onchain`, `recompute_commitment`,
 `recompute_storage_proof`, `recompute_receipt_proof`, `recompute_step`, and `conformance_run`
 (grade a candidate against a hash-pinned suite) — each returning compact
-`{verdict, pass, gate, evidence}`. So an agent recomputes-don't-trusts automatically, and the
+`{verdict, pass, gate, evidence}`. `recompute_repo` is not registered: a test command runs whatever
+code the cloned repository ships, so it stays off until per-job isolation (a `--network none` worker)
+is enforced. The CLI `bin/recompute-repo` is unchanged. So an agent recomputes-don't-trusts automatically, and the
 mesh runs the kit **node-side** (not self-attested) as the always-on audit runtime.
 
 ```bash
