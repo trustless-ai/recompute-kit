@@ -10,9 +10,17 @@ So each identifier must fall into exactly one declared account:
 
   DERIVED   a 32-byte hash that `mcp.conventions.resolve()` still resolves. Recomputed here from
             the descriptor, never read back from the document that quotes it.
-  PINNED    a 32-byte HASH that appears in a vectors file a suite DECLARES (suite.json vectors.path or
-            checks[].vectors.path) and the canonical runner RUNS (not excused in uncovered.json), so a
-            suite compares against it. Presence in some file under conformance/ is not enough: a file
+  PINNED    a 32-byte HASH that a running suite is SHOWN to compare. Two conditions, both required:
+            (1) it appears in a vectors file a suite DECLARES (suite.json vectors.path or
+            checks[].vectors.path) and the canonical runner RUNS (not excused in uncovered.json); and
+            (2) the SUBSTITUTION CONTROL refutes: in a throwaway copy of the repo, the declaring check
+            passes as is, and with this hash replaced by a different same-length value (and the copy's
+            vectors.sha256 re-pinned, so a digest mismatch cannot be what goes red) the same check
+            REFUTES (runner kind SUITE). Membership alone established only that the file contains the
+            hash: a hash in a note field no comparison reads was counted PINNED (chugarchugarr, #81
+            review, 2026-12-03). DRIFT, RUNNER or NOT COVERED after substitution is not a refutation.
+            Residual, stated: a checker that digests its own vectors file internally goes red for that
+            reason and still reads as a refutation; nothing output-based can tell the two apart. Presence in some file under conformance/ is not enough: a file
             no manifest declares is executed by nothing (Pavlo, #81 review, 2 Nov). Hashes only, deliberately: a suite ENFORCES a hash by recomputing and
             comparing, whereas an address in a corpus is merely recorded. Letting an address count
             as "pinned" would be the containment-for-enforcement swap that this repo keeps paying
@@ -38,10 +46,14 @@ six were the first 40 hex characters of 32-byte HASHES, matched by an unanchored
 addresses and four hashes, and nothing was stale. The regexes here are `\\b`-anchored and classified
 by length so that mistake cannot recur.
 """
+import hashlib
+import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -131,6 +143,90 @@ def pinned_in_a_corpus(identifier):
     return pinned_in(identifier, ENFORCED_TEXT)
 
 
+_SHIFT = str.maketrans("0123456789abcdefABCDEF", "123456789abcdef0BCDEF0")
+_COPY_IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".pytest_cache", ".mypy_cache")
+
+
+def _load_runner(root):
+    """The runner module loaded FROM `root`, so its ROOT/CONFORMANCE point into that tree."""
+    spec = importlib.util.spec_from_file_location(f"_rc_{abs(hash(str(root)))}", Path(root) / "tools" / "run_conformance.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod      # dataclasses resolve their module through sys.modules
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        sys.modules.pop(spec.name, None)
+        raise
+    return mod
+
+
+def substitution_refutes(identifier, root, vec_rel, suite, repin=True):
+    """-> (refuted: bool, detail). Copies `root`, runs the check(s) of `suite` that read `vec_rel`
+    unmodified (must pass), then replaces every occurrence of the hash's hex in that file with a
+    different same-length hex value, re-pins vectors.sha256 for that file in the copy's suite.json
+    (unless repin=False, used only by the control that shows a digest red is not counted), and runs
+    them again. Refuted only if a check that passed before now fails with runner kind SUITE."""
+    bare = identifier.lower().removeprefix("0x")
+    other = bare.translate(_SHIFT)
+    with tempfile.TemporaryDirectory(prefix="pinned-substitution-") as t:
+        copy = Path(t) / "repo"
+        shutil.copytree(root, copy, ignore=_COPY_IGNORE, symlinks=True)
+        rc = _load_runner(copy)
+        d = copy / "conformance" / suite
+        vf = (copy / vec_rel).resolve()
+        manifest = json.loads((d / "suite.json").read_text(encoding="utf-8"))
+
+        def units_reading_file():
+            return [(label, m) for label, m in rc.check_units(d, json.loads((d / "suite.json").read_text(encoding="utf-8")))
+                    if isinstance(m.get("vectors"), dict) and isinstance(m["vectors"].get("path"), str)
+                    and (d / m["vectors"]["path"]).resolve() == vf]
+
+        units = units_reading_file()
+        if not units:
+            return False, f"no check of {suite} reads {vec_rel}"
+        before = {label: rc._run_one(d, m, label) for label, m in units}
+        passing = [label for label, r in before.items() if r.ok]
+        if not passing:
+            return False, "the declaring check does not pass unmodified (" + "; ".join(
+                f"{l}: {r.kind}" for l, r in before.items()) + "), so a red after substitution would prove nothing"
+
+        text = vf.read_text(encoding="utf-8")
+        new = re.sub(re.escape(bare), lambda mt: mt.group(0).translate(_SHIFT), text, flags=re.I)
+        if new == text:
+            return False, f"{vec_rel} does not carry the hash"
+        vf.write_text(new, encoding="utf-8")
+        if repin:
+            digest = hashlib.sha256(vf.read_bytes()).hexdigest()
+            for v in [manifest.get("vectors")] + [c.get("vectors") for c in (manifest.get("checks") or []) if isinstance(c, dict)]:
+                if isinstance(v, dict) and isinstance(v.get("path"), str) and (d / v["path"]).resolve() == vf and v.get("sha256"):
+                    v["sha256"] = digest
+            (d / "suite.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+        after = {label: rc._run_one(d, m, label) for label, m in units_reading_file()}
+        refuted = [l for l in passing if l in after and not after[l].ok and after[l].kind == "SUITE"]
+        if refuted:
+            return True, f"{', '.join(refuted)} refutes with 0x{bare[:8]}… replaced by 0x{other[:8]}…"
+        return False, "after substitution: " + "; ".join(
+            f"{l}: {'pass' if after[l].ok else after[l].kind}" for l in passing if l in after) + \
+            " — no comparison is shown to read this hash"
+
+
+def pinned_by_substitution(identifier, root=None, enforced=None):
+    """-> (pinned: bool, detail) over every enforced vectors file ({file: suite}) that carries the hash.
+    The controls call THIS, with a synthetic root, so the path real identifiers take is the path tested."""
+    root = Path(root or ROOT)
+    enforced = ENFORCED if enforced is None else enforced
+    bare = identifier.lower().removeprefix("0x")
+    files = [f for f in enforced if bare in f.read_text(encoding="utf-8", errors="replace").lower()]
+    details = []
+    for f in sorted(files):
+        ok, why = substitution_refutes(identifier, root, str(f.relative_to(root)), enforced[f])
+        if ok:
+            return True, f"{f.relative_to(root)} · {why}"
+        details.append(f"{f.relative_to(root)}: {why}")
+    return False, "; ".join(details) or "in no enforced vectors file"
+
+
 def collect():
     found = {}
     for f in tracked("*.md"):
@@ -167,6 +263,57 @@ if _real is not None:
 if not ENFORCED:
     fails.append("no enforced vectors files found -- the declared-and-run set is empty, so PINNED cannot hold")
 
+# ---- substitution controls (chugarchugarr, #81 review): membership is not enforcement ----
+# Synthetic suites run through the REAL runner code path (run_conformance loaded from the copy), and
+# through pinned_by_substitution, the same function the real identifiers go through. The checker
+# compares `expected_hash` and never reads `unused_note`; both sit in the same declared, run vectors
+# file, so membership cannot tell them apart and the substitution control must.
+_CMP, _NOTE = "0x" + "12" * 32, "0x" + "34" * 32
+
+
+def _control_suite(root, name, implementation_output):
+    d = root / "conformance" / name
+    d.mkdir(parents=True)
+    vec = json.dumps({"vectors": [{"expected_hash": _CMP, "unused_note": _NOTE}]}, indent=2) + "\n"
+    (d / "vectors.json").write_text(vec, encoding="utf-8")
+    (d / "check.py").write_text(
+        "import json, sys\n"
+        f"IMPLEMENTATION_OUTPUT = {implementation_output!r}\n"
+        "v = json.load(open('vectors.json'))['vectors']\n"
+        "bad = [x for x in v if x['expected_hash'] != IMPLEMENTATION_OUTPUT]\n"
+        "print('FAIL' if bad else 'OK'); sys.exit(1 if bad else 0)\n", encoding="utf-8")
+    (d / "suite.json").write_text(json.dumps({
+        "profile": name.replace("-", "_"),
+        "vectors": {"path": "vectors.json", "sha256": hashlib.sha256(vec.encode()).hexdigest()},
+        "adapter": {"kind": "stdio", "cmd": "python3 check.py", "contract": "self_grading"},
+        "runtime": {"commands": ["python3"]}}, indent=2) + "\n", encoding="utf-8")
+    return d / "vectors.json"
+
+
+with tempfile.TemporaryDirectory(prefix="pinned-control-") as _t:
+    _root = Path(_t)
+    (_root / "tools").mkdir()
+    shutil.copy2(ROOT / "tools" / "run_conformance.py", _root / "tools" / "run_conformance.py")
+    _good = _control_suite(_root, "pinned-control-v0", _CMP)                 # passes as is
+    _red = _control_suite(_root, "pinned-control-red-v0", "0x" + "56" * 32)  # red before any substitution
+    _ok, _why = pinned_by_substitution(_CMP, _root, {_good: "pinned-control-v0"})
+    if not _ok:
+        fails.append(f"control: a hash the checker compares was NOT shown pinned (the check cannot pass): {_why}")
+    _ok, _why = pinned_by_substitution(_NOTE, _root, {_good: "pinned-control-v0"})
+    if _ok:
+        fails.append(f"control: a hash in an unused note field was counted as pinned: {_why}")
+    _ok, _why = pinned_by_substitution(_CMP, _root, {_red: "pinned-control-red-v0"})
+    if _ok:
+        fails.append(f"control: a check that is red BEFORE substitution was counted as refuting it: {_why}")
+    # without the re-pin, changing the note reds the suite via DRIFT; that red must NOT count
+    _ok, _why = substitution_refutes(_NOTE, _root, str(_good.relative_to(_root)), "pinned-control-v0", repin=False)
+    if _ok or "DRIFT" not in _why:
+        fails.append(f"control: a digest-mismatch red was counted as a refutation, or did not occur: {_why}")
+    # membership alone (the previous rule) pins both, so the controls discriminate
+    _texts = {"v": _good.read_text(encoding="utf-8").lower()}
+    if not (pinned_in(_CMP, _texts) and pinned_in(_NOTE, _texts)):
+        fails.append("control: membership no longer matches both hashes, so the substitution control proves nothing new")
+
 found = collect()
 if not found:
     fails.append("no identifiers found in any tracked .md -- the sweep is broken, and a sweep that "
@@ -198,8 +345,15 @@ for ident, rec in sorted(found.items()):
     else:
         # hashes only -- see the PINNED note in the docstring
         corpora = pinned_in_a_corpus(ident) if rec["kind"] == "hash" else []
-        if corpora:
-            accounted["PINNED"].append((ident, ", ".join(str(c) for c in corpora), where))
+        pinned, why = pinned_by_substitution(ident) if corpora else (False, "")
+        if pinned:
+            accounted["PINNED"].append((ident, why, where))
+        elif corpora:
+            fails.append(
+                f"{ident} is quoted in {where} and sits in a declared, run vectors file "
+                f"({', '.join(corpora)}), but the substitution control does not show any check "
+                f"comparing it ({why}). Membership is not enforcement: bind it to a field a check "
+                "compares, derive it, or declare it.")
         else:
             fails.append(
                 f"{ident} ({rec['kind']}) is quoted in {where} and is in NO account: it is not "
@@ -228,7 +382,8 @@ if fails:
 print(f"OK — {len(found)} documented identifiers, all accounted for "
       f"({len(accounted['DERIVED'])} derived, {len(accounted['PINNED'])} pinned, "
       f"{len(accounted['OUTSIDE_CI'])} declared outside CI, {len(accounted['ONCHAIN'])} declared on-chain)")
-print(f"  pinned means: in one of {len(ENFORCED)} vectors files a running suite declares; controls passed"
+print(f"  pinned means: in one of {len(ENFORCED)} vectors files a running suite declares AND substituting it makes "
+      "that check refute (digest re-pinned, DRIFT not counted); controls passed"
       + (f" (real control: 0x{_real[:12]}..., only in unenforced files)" if _real else " (no real control available; synthetic only)"))
 for account in ("DERIVED", "PINNED", "OUTSIDE_CI", "ONCHAIN"):
     for ident, detail, where in accounted[account]:
