@@ -10,7 +10,8 @@ So each identifier must fall into exactly one declared account:
 
   DERIVED   a 32-byte hash that `mcp.conventions.resolve()` still resolves. Recomputed here from
             the descriptor, never read back from the document that quotes it.
-  PINNED    a 32-byte HASH that a running suite is SHOWN to compare. Two conditions, both required:
+  PINNED    a 32-byte HASH whose exact value a running check is SHOWN TO BE SENSITIVE TO. That is the
+            whole claim, and it is narrower than "a check compares this field". Both required:
             (1) it appears in a vectors file a suite DECLARES (suite.json vectors.path or
             checks[].vectors.path) and the canonical runner RUNS (not excused in uncovered.json); and
             (2) the SUBSTITUTION CONTROL refutes: in a throwaway copy of the repo, the declaring check
@@ -19,8 +20,13 @@ So each identifier must fall into exactly one declared account:
             REFUTES (runner kind SUITE). Membership alone established only that the file contains the
             hash: a hash in a note field no comparison reads was counted PINNED (chugarchugarr, #81
             review, 2026-12-03). DRIFT, RUNNER or NOT COVERED after substitution is not a refutation.
-            Residual, stated: a checker that digests its own vectors file internally goes red for that
-            reason and still reads as a refutation; nothing output-based can tell the two apart. Presence in some file under conformance/ is not enough: a file
+            The hash is matched as a WHOLE hex token, never as a substring: a note whose hex was the
+            prefix of a longer compared value pinned through that value (babyblueviper1, #100 review).
+            What PINNED does NOT establish, stated rather than implied (pipavlo82, #100 review):
+            WHICH field or comparison reacted (every occurrence of the token in the file is replaced
+            together), that the comparison is the intended one, or that the red came from a comparison
+            at all rather than another failure the changed value caused, e.g. a checker that digests
+            its own vectors file. Binding to a field needs the check to declare the field it compares. Presence in some file under conformance/ is not enough: a file
             no manifest declares is executed by nothing (Pavlo, #81 review, 2 Nov). Hashes only, deliberately: a suite ENFORCES a hash by recomputing and
             comparing, whereas an address in a corpus is merely recorded. Letting an address count
             as "pinned" would be the containment-for-enforcement swap that this repo keeps paying
@@ -144,6 +150,12 @@ def pinned_in_a_corpus(identifier):
 
 
 _SHIFT = str.maketrans("0123456789abcdefABCDEF", "123456789abcdef0BCDEF0")
+
+
+def _token(bare):
+    """The hash's hex as a WHOLE token: not preceded or followed by another hex digit, so a 32-byte
+    hash never matches inside a longer value (a signature, a 64-byte blob) that merely starts with it."""
+    return re.compile(r"(?<![0-9a-fA-F])" + re.escape(bare) + r"(?![0-9a-fA-F])", re.I)
 _COPY_IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".pytest_cache", ".mypy_cache")
 
 
@@ -191,9 +203,9 @@ def substitution_refutes(identifier, root, vec_rel, suite, repin=True):
                 f"{l}: {r.kind}" for l, r in before.items()) + "), so a red after substitution would prove nothing"
 
         text = vf.read_text(encoding="utf-8")
-        new = re.sub(re.escape(bare), lambda mt: mt.group(0).translate(_SHIFT), text, flags=re.I)
+        new = _token(bare).sub(lambda mt: mt.group(0).translate(_SHIFT), text)
         if new == text:
-            return False, f"{vec_rel} does not carry the hash"
+            return False, f"{vec_rel} does not carry the hash as a whole token"
         vf.write_text(new, encoding="utf-8")
         if repin:
             digest = hashlib.sha256(vf.read_bytes()).hexdigest()
@@ -217,7 +229,7 @@ def pinned_by_substitution(identifier, root=None, enforced=None):
     root = Path(root or ROOT)
     enforced = ENFORCED if enforced is None else enforced
     bare = identifier.lower().removeprefix("0x")
-    files = [f for f in enforced if bare in f.read_text(encoding="utf-8", errors="replace").lower()]
+    files = [f for f in enforced if _token(bare).search(f.read_text(encoding="utf-8", errors="replace"))]
     details = []
     for f in sorted(files):
         ok, why = substitution_refutes(identifier, root, str(f.relative_to(root)), enforced[f])
@@ -305,6 +317,27 @@ with tempfile.TemporaryDirectory(prefix="pinned-control-") as _t:
     _ok, _why = pinned_by_substitution(_CMP, _root, {_red: "pinned-control-red-v0"})
     if _ok:
         fails.append(f"control: a check that is red BEFORE substitution was counted as refuting it: {_why}")
+    # the note's hash is the PREFIX of a longer compared value: a substring match pinned it through that
+    # value; a whole-token match must not (babyblueviper1, #100 review)
+    _pd = _root / "conformance" / "pinned-control-prefix-v0"
+    _pd.mkdir(parents=True)
+    _long = _NOTE + "ab" * 32
+    _pvec = json.dumps({"vectors": [{"expected_sig": _long, "unused_note": _NOTE}]}, indent=2) + "\n"
+    (_pd / "vectors.json").write_text(_pvec, encoding="utf-8")
+    (_pd / "check.py").write_text(
+        "import json, sys\n"
+        f"IMPLEMENTATION_OUTPUT = {_long!r}\n"
+        "v = json.load(open('vectors.json'))['vectors']\n"
+        "bad = [x for x in v if x['expected_sig'] != IMPLEMENTATION_OUTPUT]\n"
+        "print('FAIL' if bad else 'OK'); sys.exit(1 if bad else 0)\n", encoding="utf-8")
+    (_pd / "suite.json").write_text(json.dumps({
+        "profile": "pinned_control_prefix.v0",
+        "vectors": {"path": "vectors.json", "sha256": hashlib.sha256(_pvec.encode()).hexdigest()},
+        "adapter": {"kind": "stdio", "cmd": "python3 check.py", "contract": "self_grading"},
+        "runtime": {"commands": ["python3"]}}, indent=2) + "\n", encoding="utf-8")
+    _ok, _why = pinned_by_substitution(_NOTE, _root, {_pd / "vectors.json": "pinned-control-prefix-v0"})
+    if _ok:
+        fails.append(f"control: a note hash that is only the prefix of a longer compared value was counted as pinned: {_why}")
     # without the re-pin, changing the note reds the suite via DRIFT; that red must NOT count
     _ok, _why = substitution_refutes(_NOTE, _root, str(_good.relative_to(_root)), "pinned-control-v0", repin=False)
     if _ok or "DRIFT" not in _why:
@@ -382,8 +415,9 @@ if fails:
 print(f"OK — {len(found)} documented identifiers, all accounted for "
       f"({len(accounted['DERIVED'])} derived, {len(accounted['PINNED'])} pinned, "
       f"{len(accounted['OUTSIDE_CI'])} declared outside CI, {len(accounted['ONCHAIN'])} declared on-chain)")
-print(f"  pinned means: in one of {len(ENFORCED)} vectors files a running suite declares AND substituting it makes "
-      "that check refute (digest re-pinned, DRIFT not counted); controls passed"
+print(f"  pinned means: in one of {len(ENFORCED)} vectors files a running suite declares AND replacing that exact hex "
+      "token makes the declaring check refute (digest re-pinned, DRIFT not counted). It shows the check is sensitive "
+      "to the value, not which field or comparison reacted. Controls passed"
       + (f" (real control: 0x{_real[:12]}..., only in unenforced files)" if _real else " (no real control available; synthetic only)"))
 for account in ("DERIVED", "PINNED", "OUTSIDE_CI", "ONCHAIN"):
     for ident, detail, where in accounted[account]:
