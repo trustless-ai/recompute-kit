@@ -5,7 +5,7 @@
     "replace": "n % 2 >= 0",
     "class": "guard",
     "label": "is_even always-true",
-    "kill_witness": "AssertionError",
+    "kill_witness": "odd-rejected",
     "must": "with a red baseline a failure cannot be attributed to the mutation, so the run is UNVERIFIABLE before any mutant is applied"
   }
 ]

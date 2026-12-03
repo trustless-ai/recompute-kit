@@ -113,6 +113,34 @@
       "expected_exit": 1,
       "expected_verdict": "verified-bad",
       "note": "A SURVIVED guard is a PROVEN coverage gap; an UNVERIFIABLE row is the absence of a result. Absence must not outrank evidence — this previously reported UNVERIFIABLE / exit 2 while printing the survivor below it, so the machine-readable answer hid a refutation the run had established. Both rows pinned, because pinning only one lets the other regress unseen. (zexoverz, 2026-10-13.)"
+    },
+    {
+      "name": "unrelated-exception",
+      "fixture": "fixtures/unrelated-exception",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "is_even always-true": "CRASHED"
+      },
+      "expected_reasons": {
+        "is_even always-true": "exit 1: kill_witness 'odd-rejected' appeared without this run's attributed kill token, so no assertion is shown to have refuted the mutant"
+      },
+      "note": "KILL ATTRIBUTION control. An unrelated exception fires first and its message contains the witness text. Matching that text returned KILLED / verified-good, exit 0. A kill must carry this run's RECOMPUTE_KILL_NONCE. (chugarchugarr, #17 review, 2026-12-03.)"
+    },
+    {
+      "name": "metadata-only",
+      "fixture": "fixtures/metadata-only",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "is_even always-true": "UNVERIFIABLE"
+      },
+      "expected_reasons": {
+        "is_even always-true": "not_observed"
+      },
+      "note": "OBSERVATION control, metadata-preserving. The suite only stats mod.py and runs a vendored copy. A fixed-length destroy payload changed the size, the preflight went red, the file counted as observed, and the same-length mutant was graded SURVIVED / verified-bad: a coverage-gap claim about code that never ran. (chugarchugarr, #70 review, 2026-12-03.)"
     }
   ]
 }

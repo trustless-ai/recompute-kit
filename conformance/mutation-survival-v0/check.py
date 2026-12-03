@@ -131,6 +131,11 @@ for v in spec["vectors"]:
         bad.append(f"expected no mutation results, got {sorted(got)}")
     if bad:
         print(f"FAIL {v['name']:18} " + "; ".join(bad)); fail = 1
+        # Attributed form for the self-application run (self-check): the outer tool counts a kill
+        # only with the nonce it gave THIS run, so the refuted vector names itself with it.
+        nonce = os.environ.get("RECOMPUTE_KILL_NONCE")
+        if nonce:
+            print(f"RECOMPUTE-KILL:{nonce}:FAIL {v['name']}")
     else:
         shown = ", ".join(f"{k}={vv}" for k, vv in sorted(got.items())) or "no mutants"
         print(f"OK   {v['name']:18} exit {rc}, {got_verdict}, {shown}")

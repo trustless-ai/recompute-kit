@@ -54,7 +54,9 @@ A `guard` mutation is **KILLED** only when both hold:
    `not_applied`, more than one is `ambiguous_application`; both are UNVERIFIABLE, because
    `replace(..., 1)` would otherwise mutate the first site, which need not be the site `must`
    refers to;
-2. the suite failed **and** the mutation's declared `kill_witness` appears in the output.
+2. the suite failed **and** the output contains the **attributed kill token**
+   `RECOMPUTE-KILL:<nonce>:<kill_witness>`, where `<nonce>` is the value of `RECOMPUTE_KILL_NONCE`
+   that the tool generated for **that one mutant run**.
 
 A non-zero exit on its own is only evidence that the harness stopped. A crash, an import error,
 a syntax error or a usage error all satisfy it without any assertion having observed anything,
@@ -65,6 +67,20 @@ is **CRASHED** — a class of its own, never a kill, and UNVERIFIABLE for a guar
 inference from the exit code or the output shape — the same discipline `run_conformance` applies
 to `adapter.contract`. A witness already present in the green baseline is also UNVERIFIABLE,
 since a string that is there before the mutation proves nothing by being there after it.
+
+**Attribution (normative).** The witness *text* appearing in the output does not establish a kill.
+An unrelated exception whose message happens to contain it, raised before the intended assertion
+runs, returned **KILLED / verified-good, exit 0**: a false certification. (chugarchugarr, #17
+review, 2026-12-03; reproduced independently.) So the tool gives every mutant run (and the baseline
+and each observation control) a fresh random nonce in `RECOMPUTE_KILL_NONCE` and never passes a
+caller's nonce through, and the intended assertion emits the token in its failure message, e.g.
+`assert not is_even(3), "RECOMPUTE-KILL:" + os.environ.get("RECOMPUTE_KILL_NONCE", "") + ":odd-rejected"`.
+Output that carries the witness text but not this run's token is **CRASHED**, with a reason saying
+the witness appeared unattributed. Each result row also records `mutation_sha256` (over `file`,
+`find`, `replace`), binding the verdict to the exact mutation. Scope, stated rather than hidden: the
+nonce defeats *accidental* matches (static text, logs, earlier runs); a suite written to print the
+token from an unrelated path is the suite author misdeclaring their own assertion, which no
+output-based relation can detect.
 
 `probe` mutations are informational: survivors are reported as the coverage backlog, not a verdict.
 
@@ -79,6 +95,10 @@ decorative coverage and would be useless; `check.py` fails in that case.
 
 Five more vectors each exist to red if a specific guard is removed:
 - `fixtures/crashing` — a mutant that dies without its witness is **CRASHED**, never a kill.
+- `fixtures/unrelated-exception` — an unrelated exception prints the witness text first; without
+  the attributed token it is **CRASHED** / UNVERIFIABLE, not KILLED.
+- `fixtures/metadata-only` — a size preflight on `mod.py` plus a vendored copy; the metadata-
+  preserving control reports `not_observed`, not a false SURVIVED.
 - `fixtures/stale-bytecode` — execution freshness, below. Both of its mutants are pinned, not one:
   pinning only the survivor would let a run that got the first mutant wrong still pass.
 - `fixtures/zero-mutants` — an empty inventory is `ZERO_MUTANTS` / exit 2, not verified-good.
@@ -166,8 +186,18 @@ distinguishes causes by a reason travelling beside the marker and splitting it e
 month.
 
 The payload is NUL bytes — invalid in Python source, JSON and Solidity alike — so the control does
-not quietly assume the target is Python. A red for an unrelated reason reads as *observed* and
-grading proceeds, which is the conservative direction: it risks doing the work, not skipping it.
+not quietly assume the target is Python.
+
+**Metadata-preserving.** The payload has the file's **exact byte length** and the file keeps its
+**original mtime**, so only a suite that reads the file's *content* can go red. With a fixed-length
+payload, a test that only `stat()`ed the file (a size preflight) went red, the file counted as
+observed, and a same-length mutant on code that never ran was graded **SURVIVED / verified-bad**: a
+false coverage-gap claim. (chugarchugarr, #70 review, 2026-12-03.) Keeping the mtime is safe against
+stale bytecode only because every control runs in a fresh workspace with caches excluded.
+
+Residual, stated rather than hidden: a red for an unrelated content read (e.g. a suite that hashes
+the file without executing it) still reads as *observed*. Binding observation to execution of the
+exact mutated subject needs an adapter (coverage or tracing), which this stdlib tool does not have.
 
 ## Precedence (normative)
 

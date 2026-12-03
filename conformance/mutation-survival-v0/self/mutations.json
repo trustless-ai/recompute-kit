@@ -1,12 +1,12 @@
 [
   {
     "file": "bin/recompute-mutation-survival",
-    "find": "        with Workspace(a.dir) as w:\n            open(os.path.join(w, m[\"file\"]), \"w\", encoding=\"utf-8\").write(\n                src.replace(m[\"find\"], m[\"replace\"], 1))\n            rc, out = run(a.test_cmd, w)   # the real tree is never written to, so no restore",
-    "replace": "        open(full, \"w\", encoding=\"utf-8\").write(src.replace(m[\"find\"], m[\"replace\"], 1))\n        try:\n            rc, out = run(a.test_cmd, a.dir)\n        finally:\n            open(full, \"w\", encoding=\"utf-8\").write(src)",
+    "find": "        with Workspace(a.dir) as w:\n            open(os.path.join(w, m[\"file\"]), \"w\", encoding=\"utf-8\").write(\n                src.replace(m[\"find\"], m[\"replace\"], 1))\n            rc, out = run(a.test_cmd, w, nonce)   # the real tree is never written to, so no restore",
+    "replace": "        open(full, \"w\", encoding=\"utf-8\").write(src.replace(m[\"find\"], m[\"replace\"], 1))\n        try:\n            rc, out = run(a.test_cmd, a.dir, nonce)\n        finally:\n            open(full, \"w\", encoding=\"utf-8\").write(src)",
     "class": "guard",
     "label": "per-run isolation removed (mutate in place, restore)",
     "kill_witness": "FAIL stale-bytecode",
-    "must": "execution freshness \u2014 the bytes written MUST be the bytes executed"
+    "must": "execution freshness — the bytes written MUST be the bytes executed"
   },
   {
     "file": "bin/recompute-mutation-survival",
@@ -19,7 +19,7 @@
   },
   {
     "file": "bin/recompute-mutation-survival",
-    "find": "        elif witness and witness in out:",
+    "find": "        elif token and token in out:",
     "replace": "        elif rc != 0:",
     "class": "guard",
     "label": "kill relation degraded to any non-zero exit",
@@ -55,8 +55,8 @@
   },
   {
     "file": "bin/recompute-mutation-survival",
-    "find": "    with Workspace(a.dir) as w:\n        base_rc, base_out = run(a.test_cmd, w)",
-    "replace": "    base_rc, base_out = run(a.test_cmd, a.dir)",
+    "find": "    with Workspace(a.dir) as w:\n        base_rc, base_out = run(a.test_cmd, w, secrets.token_hex(16))",
+    "replace": "    base_rc, base_out = run(a.test_cmd, a.dir, secrets.token_hex(16))",
     "class": "probe",
     "label": "baseline isolation removed",
     "kill_witness": "FAIL",
@@ -88,5 +88,32 @@
     "label": "verdict precedence reverted (absence outranks evidence)",
     "kill_witness": "FAIL refutation-outranks",
     "must": "a proven refutation outranks an UNVERIFIABLE elsewhere"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        elif token and token in out:",
+    "replace": "        elif witness and witness in out:",
+    "class": "guard",
+    "label": "kill attribution removed (witness text alone kills)",
+    "kill_witness": "FAIL unrelated-exception",
+    "must": "a KILL MUST be attributed to the intended assertion in this mutant run, not to matching text"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "            open(wp, \"wb\").write(b\"\\x00\" * st.st_size)",
+    "replace": "            open(wp, \"wb\").write(b\"\\x00\" * (st.st_size + 1))",
+    "class": "guard",
+    "label": "observation payload changes the file size",
+    "kill_witness": "FAIL metadata-only",
+    "must": "the observation control MUST NOT be satisfiable by a metadata-only read"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "            os.utime(wp, ns=(st.st_atime_ns, st.st_mtime_ns))",
+    "replace": "            pass",
+    "class": "probe",
+    "label": "observation control keeps mtime",
+    "kill_witness": "FAIL metadata-only",
+    "must": "no vector stats mtime; declared probe so the gap is a named survivor, not counted as covered"
   }
 ]

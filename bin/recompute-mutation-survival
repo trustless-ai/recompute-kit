@@ -9,7 +9,8 @@ mutation catches it.
 
 Method (the automated form of the house rule "prove the check can fail"): for each declared mutation
 — a small semantic change to real source — apply it exactly once, run the suite, restore. A guard
-mutation is KILLED only if the suite fails AND its declared kill_witness appears in the output;
+mutation is KILLED only if the suite fails AND the output carries the attributed kill token
+RECOMPUTE-KILL:<nonce>:<kill_witness>, where <nonce> is fresh for that one mutant run;
 SURVIVED if the suite stays green (a fault the tests cannot see); and CRASHED if it died without the
 witness, which is not a kill. Probes are informational: their survivors are the coverage backlog.
 
@@ -38,8 +39,10 @@ mutations.json: [ { "file", "find", "replace", "class", "label", "kill_witness",
   file    path relative to --dir
   find    exact substring that must occur EXACTLY ONCE in the current source (zero => not_applied,
           more than one => ambiguous_application; both UNVERIFIABLE for a guard)
-  kill_witness  REQUIRED on a guard — the substring that must appear in the suite's output for a
-          failure to count as a KILL. Without it a mutant that merely crashed, failed to import or
+  kill_witness  REQUIRED on a guard — names the intended assertion. A failure counts as a KILL only
+          if the output contains RECOMPUTE-KILL:<nonce>:<kill_witness>, with <nonce> read from the
+          RECOMPUTE_KILL_NONCE env var of THAT run (the intended assertion emits it in its message).
+          The witness text alone is not enough: an unrelated exception can print it too. Without it a mutant that merely crashed, failed to import or
           misused the harness would be scored as caught: a non-zero exit shows the harness stopped,
           not that anything observed the fault. No inference from exit code or output shape.
   replace the mutated substring
@@ -49,7 +52,7 @@ mutations.json: [ { "file", "find", "replace", "class", "label", "kill_witness",
           obligations are demonstrably load-bearing in the implementation, not merely declared: the
           gate becomes a conformance property of the specification itself, not just of the code.
 """
-import sys, os, json, argparse, subprocess, hashlib, shutil, tempfile
+import sys, os, json, argparse, subprocess, hashlib, shutil, tempfile, secrets
 
 # EXECUTION FRESHNESS. A mutant is only evidence if the bytes written are the bytes that ran. They
 # are not, by default: CPython validates timestamp .pyc files on (source mtime seconds, source
@@ -84,12 +87,17 @@ class Workspace:
         shutil.rmtree(self.tmp, ignore_errors=True)
         return False
 
-def run(cmd, cwd):
+def run(cmd, cwd, nonce=None):
     """-> (returncode, combined output). The output is REQUIRED: an exit code alone cannot tell a
     semantic refutation from an execution failure, and treating the two alike is what made this
     tool accept an unobserved death as proof (zexoverz, bin/...:73, 2026-08-26; independently
     rediscovered by pipavlo82, 2026-10-09)."""
-    r = subprocess.run(cmd, cwd=cwd, shell=True, capture_output=True, text=True)
+    env = dict(os.environ)
+    if nonce is not None:
+        env["RECOMPUTE_KILL_NONCE"] = nonce
+    else:
+        env.pop("RECOMPUTE_KILL_NONCE", None)   # never inherit a caller's nonce
+    r = subprocess.run(cmd, cwd=cwd, shell=True, capture_output=True, text=True, env=env)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 def source_ref(d):
@@ -142,7 +150,7 @@ def main():
 
     # baseline MUST be green — a red baseline can't tell a kill from a pre-existing failure
     with Workspace(a.dir) as w:
-        base_rc, base_out = run(a.test_cmd, w)
+        base_rc, base_out = run(a.test_cmd, w, secrets.token_hex(16))
     if base_rc != 0:
         print("UNVERIFIABLE: baseline suite is not green (exit != 0) — cannot distinguish kills")
         _write(a, {"status": "BASELINE_NOT_GREEN", "results": [], "verdict": "UNVERIFIABLE"})
@@ -160,17 +168,30 @@ def main():
     # than a coverage claim the evidence does not support.
     #
     # The payload is NUL bytes, which are invalid in Python source, JSON and Solidity alike, so the
-    # control does not quietly assume the target is Python. A red for an unrelated reason reads as
-    # "observed" and grading proceeds, which is the conservative direction.
-    _OBSERVE_PAYLOAD = b"\x00 recompute-mutation-survival observation control \x00"
+    # control does not quietly assume the target is Python.
+    #
+    # METADATA-PRESERVING. The payload has the file's exact byte length and the file keeps its
+    # original mtime, so only a suite that reads the CONTENT can go red. With a fixed-length payload
+    # a test that merely stat()s the file (a size or mtime preflight) went red, the file counted as
+    # "observed", and a mutant on a file whose code never ran was graded SURVIVED, a false coverage
+    # gap claim. (chugarchugarr, #70 review, 2026-12-03.) This is safe against a stale .pyc only
+    # because every control runs in a fresh Workspace with caches excluded: no bytecode exists to be
+    # revalidated on (mtime, size). Residual, stated not hidden: a suite that hashes the file
+    # without executing it still reads as observed; binding observation to execution of the exact
+    # mutated subject needs an adapter (coverage/tracing), which this stdlib tool does not have.
     observed = {}
     for rel in dict.fromkeys(m["file"] for m in muts):
         target = os.path.join(a.dir, rel)
         if not os.path.exists(target):
             continue                      # "file not found" is already its own UNVERIFIABLE below
         with Workspace(a.dir) as w:
-            open(os.path.join(w, rel), "wb").write(_OBSERVE_PAYLOAD)
-            rc_obs, _ = run(a.test_cmd, w)
+            wp = os.path.join(w, rel)
+            st = os.stat(wp)
+            if st.st_size == 0:
+                continue                  # nothing to destroy; no `find` can match an empty file
+            open(wp, "wb").write(b"\x00" * st.st_size)
+            os.utime(wp, ns=(st.st_atime_ns, st.st_mtime_ns))
+            rc_obs, _ = run(a.test_cmd, w, secrets.token_hex(16))
         observed[rel] = rc_obs != 0
         if not observed[rel]:
             print(f"NOT OBSERVED: {rel} — the suite stays green with this file destroyed, "
@@ -217,24 +238,39 @@ def main():
             if m.get("class") == "guard": unverifiable = True
             continue
 
+        nonce = secrets.token_hex(16)      # fresh per mutant run: no other run can carry it
         with Workspace(a.dir) as w:
             open(os.path.join(w, m["file"]), "w", encoding="utf-8").write(
                 src.replace(m["find"], m["replace"], 1))
-            rc, out = run(a.test_cmd, w)   # the real tree is never written to, so no restore
+            rc, out = run(a.test_cmd, w, nonce)   # the real tree is never written to, so no restore
 
         # THE KILL RELATION. A kill requires a load-bearing semantic witness to have refuted the
         # mutant. A non-zero exit on its own is only evidence that the harness stopped, which a
         # crash, an import error or a usage error all satisfy without any assertion observing
         # anything. CRASHED is therefore its own class and is NOT a kill.
+        #
+        # ATTRIBUTION. The witness TEXT appearing in the output is not enough either: an unrelated
+        # exception whose message happens to contain it produced KILLED / verified-good, exit 0, a
+        # false certification. (chugarchugarr, #17 review, 2026-12-03; reproduced independently.)
+        # So the kill must carry this run's nonce: only code that read RECOMPUTE_KILL_NONCE in THIS
+        # mutant run, i.e. the intended assertion, can emit the token. Unattributed text stays CRASHED.
+        token = f"RECOMPUTE-KILL:{nonce}:{witness}" if witness else None
         if rc == 0:
             verdict, reason = "SURVIVED", None
-        elif witness and witness in out:
+        elif token and token in out:
             verdict, reason = "KILLED", None
+        elif witness and witness in out:
+            verdict = "CRASHED"
+            reason = (f"exit {rc}: kill_witness {witness!r} appeared without this run's attributed "
+                      "kill token, so no assertion is shown to have refuted the mutant")
         else:
             verdict = "CRASHED"
             reason = (f"exit {rc} without the declared kill_witness {witness!r} — "
                       "the mutant died unobserved, which is not a kill")
-        row = {**_lbl(m), "verdict": verdict}
+        row = {**_lbl(m), "verdict": verdict,
+               "mutation_sha256": hashlib.sha256(json.dumps(
+                   {k: m.get(k) for k in ("file", "find", "replace")},
+                   sort_keys=True).encode()).hexdigest()}
         if reason: row["reason"] = reason
         results.append(row)
         if m.get("class") == "guard":
