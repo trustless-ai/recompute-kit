@@ -6,7 +6,7 @@
   },
   "spec": {
     "path": "mutation-survival-v0.spec.md",
-    "sha256": "ff7765034ab93afdf7c0d9886a3456288483d6442bad84e3e8b0273f7c3b191d"
+    "sha256": "491501fb9e8cd327e94c8806a3a085fee67e9de740bed0d2f26be2cb12c895c0"
   },
   "checker": {
     "path": "check.py",
@@ -15,7 +15,7 @@
   "dependencies": [
     {
       "path": "../../bin/recompute-mutation-survival",
-      "sha256": "e3b4e1c81cb2a1bf39d40190424c2dbd4077754a8f3d9f73145b021a8177fe43"
+      "sha256": "0b5d65a085a6c444988df90f7c8b11d7b6b5b0feac9233f9b6ee8dc576e6706b"
     }
   ],
   "adapter": {

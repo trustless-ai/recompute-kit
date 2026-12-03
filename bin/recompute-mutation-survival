@@ -253,7 +253,10 @@ def main():
         # exception whose message happens to contain it produced KILLED / verified-good, exit 0, a
         # false certification. (chugarchugarr, #17 review, 2026-12-03; reproduced independently.)
         # So the kill must carry this run's nonce: only code that read RECOMPUTE_KILL_NONCE in THIS
-        # mutant run, i.e. the intended assertion, can emit the token. Unattributed text stays CRASHED.
+        # mutant run can emit the token. That is RUN attribution. Attribution to the intended
+        # assertion rests on the suite emitting the token only from that assertion, which is the
+        # suite author's declaration, not something output can prove. (pipavlo82, #99 review.)
+        # Unattributed witness text stays CRASHED.
         token = f"RECOMPUTE-KILL:{nonce}:{witness}" if witness else None
         if rc == 0:
             verdict, reason = "SURVIVED", None
@@ -268,9 +271,7 @@ def main():
             reason = (f"exit {rc} without the declared kill_witness {witness!r} — "
                       "the mutant died unobserved, which is not a kill")
         row = {**_lbl(m), "verdict": verdict,
-               "mutation_sha256": hashlib.sha256(json.dumps(
-                   {k: m.get(k) for k in ("file", "find", "replace")},
-                   sort_keys=True).encode()).hexdigest()}
+               "mutation_sha256": mutation_sha256(m)}
         if reason: row["reason"] = reason
         results.append(row)
         if m.get("class") == "guard":
@@ -310,6 +311,15 @@ def _write(a, body):
            "ref": a.ref, "dirty": a.dirty,
            "mutations_sha256": hashlib.sha256(open(a.mutations, "rb").read()).hexdigest(), **body}
     open(a.out, "w").write(json.dumps(art, indent=2, sort_keys=True) + "\n")
+
+def mutation_sha256(m):
+    """sha256 over the UTF-8 bytes of the compact, key-sorted JSON object {file, find, replace}:
+    json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=False). Stated exactly so a
+    third party can recompute it; Python's default separators and ASCII escaping are not a spec.
+    (babyblueviper1, #99 review.)"""
+    pre = json.dumps({k: m.get(k) for k in ("file", "find", "replace")},
+                     sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(pre.encode("utf-8")).hexdigest()
 
 def _lbl(m):
     return {"label": m.get("label", f"{m['file']}: {m['find'][:30]}"),

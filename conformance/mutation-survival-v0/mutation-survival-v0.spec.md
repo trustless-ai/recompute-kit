@@ -76,8 +76,15 @@ and each observation control) a fresh random nonce in `RECOMPUTE_KILL_NONCE` and
 caller's nonce through, and the intended assertion emits the token in its failure message, e.g.
 `assert not is_even(3), "RECOMPUTE-KILL:" + os.environ.get("RECOMPUTE_KILL_NONCE", "") + ":odd-rejected"`.
 Output that carries the witness text but not this run's token is **CRASHED**, with a reason saying
-the witness appeared unattributed. Each result row also records `mutation_sha256` (over `file`,
-`find`, `replace`), binding the verdict to the exact mutation. Scope, stated rather than hidden: the
+the witness appeared unattributed. Each result row also records `mutation_sha256`, binding the
+verdict to the exact mutation: sha256 over the UTF-8 bytes of the compact, key-sorted JSON object
+`{"file", "find", "replace"}`, i.e. `json.dumps(obj, sort_keys=True, separators=(",", ":"),
+ensure_ascii=False)` (babyblueviper1, #99 review).
+
+**What the token establishes.** It is **run attribution**: the failing output came from code that
+read this mutant run's nonce. It is not, by itself, assertion-level semantic attribution: that the
+token comes only from the intended assertion is the suite author's declaration, the same way the
+`kill_witness` names that assertion (pipavlo82, #99 review). Scope, stated rather than hidden: the
 nonce defeats *accidental* matches (static text, logs, earlier runs); a suite written to print the
 token from an unrelated path is the suite author misdeclaring their own assertion, which no
 output-based relation can detect.
