@@ -54,7 +54,9 @@ A `guard` mutation is **KILLED** only when both hold:
    `not_applied`, more than one is `ambiguous_application`; both are UNVERIFIABLE, because
    `replace(..., 1)` would otherwise mutate the first site, which need not be the site `must`
    refers to;
-2. the suite failed **and** the mutation's declared `kill_witness` appears in the output.
+2. the suite failed **and** some output line **is** the **attributed kill token**
+   `RECOMPUTE-KILL:<nonce>:<kill_witness>`, where `<nonce>` is the value of `RECOMPUTE_KILL_NONCE`
+   that the tool generated for **that one mutant run**. See "Whole-line match" below.
 
 A non-zero exit on its own is only evidence that the harness stopped. A crash, an import error,
 a syntax error or a usage error all satisfy it without any assertion having observed anything,
@@ -65,6 +67,76 @@ is **CRASHED** — a class of its own, never a kill, and UNVERIFIABLE for a guar
 inference from the exit code or the output shape — the same discipline `run_conformance` applies
 to `adapter.contract`. A witness already present in the green baseline is also UNVERIFIABLE,
 since a string that is there before the mutation proves nothing by being there after it.
+
+**Attribution (normative).** The witness *text* appearing in the output does not establish a kill.
+An unrelated exception whose message happens to contain it, raised before the intended assertion
+runs, returned **KILLED / verified-good, exit 0**: a false certification. (chugarchugarr, #17
+review, 2026-12-03; reproduced independently.) So the tool gives every mutant run (and the baseline
+and each observation control) a fresh random nonce in `RECOMPUTE_KILL_NONCE` and never passes a
+caller's nonce through, and the intended assertion emits the token in its failure message, e.g.
+`assert not is_even(3), "RECOMPUTE-KILL:" + os.environ.get("RECOMPUTE_KILL_NONCE", "") + ":odd-rejected"`.
+Output that carries the witness text but not this run's token is **CRASHED**, with a reason saying
+the witness appeared but no output line is this run's token.
+
+**Whole-line match (normative).** The token counts only as a whole output record, not as a
+substring. stdout and stderr are kept as separate streams (the tool joins them with a line break),
+each is split on LF with one trailing CR removed, and a kill needs a line that either
+
+- is exactly `RECOMPUTE-KILL:<nonce>:<kill_witness>`, or
+- ends with it, immediately preceded by a space or a tab (the runner's frame around the assertion
+  message): `AssertionError: <token>` (plain Python), `E       AssertionError: <token>` and
+  `FAILED t.py::f - AssertionError: <token>` (pytest), `AssertionError: True is not false : <token>`
+  (unittest `assert*` with a msg).
+
+The token is always the whole tail of a record. An exact list of frames matched only the plain
+Python line, so the same `assert cond, token` run under pytest, or a unittest `assert*` carrying the
+token as its msg, scored CRASHED although this run's assertion fired (babyblueviper1, #99 review at
+`3866514`; vector `unittest-message`).
+
+With substring matching, the token of a longer witness (`...:odd-rejected-by-another-assertion`
+for `odd-rejected`), a log line quoting the token mid-line, a token with trailing text, a token
+glued to a preceding word, and a token split across the two streams all counted as this witness's
+kill. (chugarchugarr, #99 follow-up,
+2026-12-04; the same whole-token rule #100 applies to documented identifiers.) A `kill_witness`
+that contains CR or LF is UNVERIFIABLE, because no single line can carry its token. A suite whose
+adapter wraps output in another format has to emit such a line itself. A line that ends with
+this run's token is emitted by this run's suite, so the tail form keeps run attribution; tying it to
+the intended assertion remains the suite author's declaration, as above.
+
+**`mutation_sha256` (normative, byte-exact).** Each result row records `mutation_sha256`, binding the
+verdict to the exact mutation. It is the lowercase hexadecimal SHA-256 of the UTF-8 bytes of
+`json.dumps({k: mutation.get(k) for k in ("file", "find", "replace")}, sort_keys=True,
+separators=(", ", ": "), ensure_ascii=True)`:
+
+- no BOM, no trailing newline, no indentation; keys in the order `file`, `find`, `replace`; other
+  members of the mutation and their order do not contribute;
+- the inputs are decoded JSON values, not their source lexemes; an absent member projects to
+  `null` for hashing, which does not make a malformed mutation executable;
+- in strings, `"` and `\` are escaped; backspace, tab, LF, form feed and CR use the short escapes
+  `\b \t \n \f \r`; every other control character, U+007F and every non-ASCII character uses a
+  lowercase four-hex `\uXXXX` escape, with characters beyond U+FFFF as UTF-16 surrogate pairs;
+- nothing is normalized: not Unicode, path text, slashes or line endings inside values.
+
+The preimage is therefore ASCII, so its UTF-8 bytes are its ASCII bytes. Example: the
+`load-bearing` mutation has preimage `{"file": "mod.py", "find": "n % 2 == 0", "replace": "n % 2 >= 0"}`
+and digest `88c2e140ff68b93fcc569cb5a3266b5b98c803107a7e5a5978c318d6e43ccc41`, which that vector
+pins as a literal.
+
+This is the encoding runs at `658c6b1` already emitted, so it is the v0 rule, and this text pins
+those bytes without migrating anything. (Byte-exact wording: pipavlo82, #99 review; serialization
+finding: babyblueviper1.) The compact encoding (`separators=(",", ":")`, `ensure_ascii=False`)
+that the unmerged review heads `77e14ee` and `a237a83` emitted is a **different identity rule**:
+rows produced there are not v0 digests and must not be relabelled as such. Any change of encoding
+needs a new schema id and a stated rule for verifying v0 rows. This projection is not a general
+JCS implementation.
+
+**What the token establishes.** It is **run attribution**: the failing output came from code that
+read this mutant run's nonce. It is not, by itself, assertion-level semantic attribution: that the
+token comes only from the intended assertion is the suite author's declaration, the same way the
+`kill_witness` names that assertion (pipavlo82, #99 review). Scope, stated rather than hidden: the
+nonce defeats *accidental* matches (static text, logs, earlier runs); a suite written to print the
+token from an unrelated path is the suite author misdeclaring their own assertion, which no
+output-based relation can detect.
 
 `probe` mutations are informational: survivors are reported as the coverage backlog, not a verdict.
 
@@ -77,8 +149,16 @@ the test differs:
 If the primitive returned the same verdict for both, it could not distinguish real coverage from
 decorative coverage and would be useless; `check.py` fails in that case.
 
-Five more vectors each exist to red if a specific guard is removed:
+More vectors each exist to red if a specific guard is removed:
 - `fixtures/crashing` — a mutant that dies without its witness is **CRASHED**, never a kill.
+- `fixtures/unrelated-exception` — an unrelated exception prints the witness text first; without
+  the attributed token it is **CRASHED** / UNVERIFIABLE, not KILLED.
+- `fixtures/witness-prefix` — another assertion fires first with the token of a longer witness
+  that starts with the declared one; substring matching called it a kill. **CRASHED** / UNVERIFIABLE.
+- `fixtures/split-stream` — stdout ends mid-token and stderr carries the last character; glued
+  together they made a token line no stream printed. **CRASHED** / UNVERIFIABLE.
+- `fixtures/metadata-only` — a size preflight on `mod.py` plus a vendored copy; the metadata-
+  preserving control reports `not_observed`, not a false SURVIVED.
 - `fixtures/stale-bytecode` — execution freshness, below. Both of its mutants are pinned, not one:
   pinning only the survivor would let a run that got the first mutant wrong still pass.
 - `fixtures/zero-mutants` — an empty inventory is `ZERO_MUTANTS` / exit 2, not verified-good.
@@ -166,8 +246,18 @@ distinguishes causes by a reason travelling beside the marker and splitting it e
 month.
 
 The payload is NUL bytes — invalid in Python source, JSON and Solidity alike — so the control does
-not quietly assume the target is Python. A red for an unrelated reason reads as *observed* and
-grading proceeds, which is the conservative direction: it risks doing the work, not skipping it.
+not quietly assume the target is Python.
+
+**Metadata-preserving.** The payload has the file's **exact byte length** and the file keeps its
+**original mtime**, so only a suite that reads the file's *content* can go red. With a fixed-length
+payload, a test that only `stat()`ed the file (a size preflight) went red, the file counted as
+observed, and a same-length mutant on code that never ran was graded **SURVIVED / verified-bad**: a
+false coverage-gap claim. (chugarchugarr, #70 review, 2026-12-03.) Keeping the mtime is safe against
+stale bytecode only because every control runs in a fresh workspace with caches excluded.
+
+Residual, stated rather than hidden: a red for an unrelated content read (e.g. a suite that hashes
+the file without executing it) still reads as *observed*. Binding observation to execution of the
+exact mutated subject needs an adapter (coverage or tracing), which this stdlib tool does not have.
 
 ## Precedence (normative)
 

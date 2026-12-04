@@ -5,7 +5,7 @@
     "replace": "undefined_helper(n)",
     "class": "guard",
     "label": "is_even replaced by an undefined name",
-    "kill_witness": "AssertionError",
+    "kill_witness": "odd-rejected",
     "must": "a mutant that dies unobserved is NOT a kill — regression control for bin/...:73"
   }
 ]

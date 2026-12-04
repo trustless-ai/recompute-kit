@@ -5,6 +5,6 @@
     "replace": "n % 2 >= 0",
     "class": "guard",
     "label": "is_even always-true",
-    "kill_witness": "AssertionError"
+    "kill_witness": "odd-rejected"
   }
 ]

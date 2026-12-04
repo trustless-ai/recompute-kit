@@ -12,7 +12,11 @@
       "expected_verdict": "verified-good",
       "expected_mutations": {
         "is_even always-true": "KILLED"
-      }
+      },
+      "expected_mutation_sha256": {
+        "is_even always-true": "88c2e140ff68b93fcc569cb5a3266b5b98c803107a7e5a5978c318d6e43ccc41"
+      },
+      "note_digest": "DIGEST CONTROL. The v0 mutation_sha256 rule, pinned as a literal computed from a preimage written by hand from the spec text (no json.dumps): {\"file\": \"mod.py\", \"find\": \"n % 2 == 0\", \"replace\": \"n % 2 >= 0\"}. A serializer change reds here instead of silently re-identifying emitted rows. (pipavlo82, babyblueviper1, #99 review.)"
     },
     {
       "name": "decorative",
@@ -113,6 +117,87 @@
       "expected_exit": 1,
       "expected_verdict": "verified-bad",
       "note": "A SURVIVED guard is a PROVEN coverage gap; an UNVERIFIABLE row is the absence of a result. Absence must not outrank evidence — this previously reported UNVERIFIABLE / exit 2 while printing the survivor below it, so the machine-readable answer hid a refutation the run had established. Both rows pinned, because pinning only one lets the other regress unseen. (zexoverz, 2026-10-13.)"
+    },
+    {
+      "name": "unrelated-exception",
+      "fixture": "fixtures/unrelated-exception",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "is_even always-true": "CRASHED"
+      },
+      "expected_reasons": {
+        "is_even always-true": "exit 1: kill_witness 'odd-rejected' appeared, but no output line is this run's attributed kill token, so no assertion is shown to have refuted the mutant"
+      },
+      "note": "KILL ATTRIBUTION control. An unrelated exception fires first and its message contains the witness text. Matching that text returned KILLED / verified-good, exit 0. A kill must carry this run's RECOMPUTE_KILL_NONCE. (chugarchugarr, #17 review, 2026-12-03.)"
+    },
+    {
+      "name": "metadata-only",
+      "fixture": "fixtures/metadata-only",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "is_even always-true": "UNVERIFIABLE"
+      },
+      "expected_reasons": {
+        "is_even always-true": "not_observed"
+      },
+      "note": "OBSERVATION control, metadata-preserving. The suite only stats mod.py and runs a vendored copy. A fixed-length destroy payload changed the size, the preflight went red, the file counted as observed, and the same-length mutant was graded SURVIVED / verified-bad: a coverage-gap claim about code that never ran. (chugarchugarr, #70 review, 2026-12-03.)"
+    },
+    {
+      "name": "witness-prefix",
+      "fixture": "fixtures/witness-prefix",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "is_even always-true": "CRASHED"
+      },
+      "expected_reasons": {
+        "is_even always-true": "exit 1: kill_witness 'odd-rejected' appeared, but no output line is this run's attributed kill token, so no assertion is shown to have refuted the mutant"
+      },
+      "note": "WHOLE-TOKEN control. Another assertion fires first with the token of a longer witness that starts with the declared one. Substring matching returned KILLED / verified-good. The token must be a whole output line. (chugarchugarr, #99 follow-up, 2026-12-04.)"
+    },
+    {
+      "name": "split-stream",
+      "fixture": "fixtures/split-stream",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "is_even always-true": "CRASHED"
+      },
+      "expected_reasons": {
+        "is_even always-true": "exit 1 without the declared kill_witness 'odd-rejected' — the mutant died unobserved, which is not a kill"
+      },
+      "note": "STREAM SEPARATOR control. stdout ends mid-token and stderr carries the last character. Joining the streams without a separator made an exact token line that no stream printed. (chugarchugarr, #99 follow-up, 2026-12-04.)"
+    },
+    {
+      "name": "unittest-message",
+      "fixture": "fixtures/unittest-message",
+      "class": "guard",
+      "expected_exit": 0,
+      "expected_verdict": "verified-good",
+      "expected_mutations": {
+        "is_even always-true": "KILLED"
+      },
+      "note": "RUNNER-FRAME control. The intended unittest assertion fires with this run's token as its msg; unittest prints 'AssertionError: True is not false : <token>' (pytest: 'E       AssertionError: <token>'). An exact frame list scored this CRASHED / UNVERIFIABLE. The token as the whole tail of the line, after a space, is this run's kill. (babyblueviper1, #99 review at 3866514.)"
+    },
+    {
+      "name": "glued-prefix",
+      "fixture": "fixtures/glued-prefix",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "is_even always-true": "CRASHED"
+      },
+      "expected_reasons": {
+        "is_even always-true": "exit 1: kill_witness 'odd-rejected' appeared, but no output line is this run's attributed kill token, so no assertion is shown to have refuted the mutant"
+      },
+      "note": "TAIL-BOUNDARY control. Another assertion's message ends with this run's token glued to a longer word ('NOT-RECOMPUTE-KILL:...'). A bare endswith would return KILLED; the tail form needs a space or tab before the token. (babyblueviper1, #99 review at 3866514.)"
     }
   ]
 }
