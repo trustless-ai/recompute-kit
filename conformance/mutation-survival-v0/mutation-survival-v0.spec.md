@@ -80,18 +80,28 @@ the witness appeared but no output line is this run's token.
 
 **Whole-line match (normative).** The token counts only as a whole output record, not as a
 substring. stdout and stderr are kept as separate streams (the tool joins them with a line break),
-each is split on LF with one trailing CR removed, and a kill needs a line that is exactly either
+each is split on LF with one trailing CR removed, and a kill needs a line that either
 
-- `RECOMPUTE-KILL:<nonce>:<kill_witness>`, or
-- `AssertionError: RECOMPUTE-KILL:<nonce>:<kill_witness>` (the last line Python prints for
-  `assert cond, token`).
+- is exactly `RECOMPUTE-KILL:<nonce>:<kill_witness>`, or
+- ends with it, immediately preceded by a space or a tab (the runner's frame around the assertion
+  message): `AssertionError: <token>` (plain Python), `E       AssertionError: <token>` and
+  `FAILED t.py::f - AssertionError: <token>` (pytest), `AssertionError: True is not false : <token>`
+  (unittest `assert*` with a msg).
+
+The token is always the whole tail of a record. An exact list of frames matched only the plain
+Python line, so the same `assert cond, token` run under pytest, or a unittest `assert*` carrying the
+token as its msg, scored CRASHED although this run's assertion fired (babyblueviper1, #99 review at
+`3866514`; vector `unittest-message`).
 
 With substring matching, the token of a longer witness (`...:odd-rejected-by-another-assertion`
-for `odd-rejected`), a log line quoting the token, a token with trailing text, and a token split
-across the two streams all counted as this witness's kill. (chugarchugarr, #99 follow-up,
+for `odd-rejected`), a log line quoting the token mid-line, a token with trailing text, a token
+glued to a preceding word, and a token split across the two streams all counted as this witness's
+kill. (chugarchugarr, #99 follow-up,
 2026-12-04; the same whole-token rule #100 applies to documented identifiers.) A `kill_witness`
 that contains CR or LF is UNVERIFIABLE, because no single line can carry its token. A suite whose
-adapter wraps output in another format has to emit one of these two lines itself.
+adapter wraps output in another format has to emit such a line itself. A line that ends with
+this run's token is emitted by this run's suite, so the tail form keeps run attribution; tying it to
+the intended assertion remains the suite author's declaration, as above.
 
 **`mutation_sha256` (normative, byte-exact).** Each result row records `mutation_sha256`, binding the
 verdict to the exact mutation. It is the lowercase hexadecimal SHA-256 of the UTF-8 bytes of
