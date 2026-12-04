@@ -19,7 +19,7 @@
   },
   {
     "file": "bin/recompute-mutation-survival",
-    "find": "        elif token and token in out:",
+    "find": "        elif token and attributed_kill(out, token):",
     "replace": "        elif rc != 0:",
     "class": "guard",
     "label": "kill relation degraded to any non-zero exit",
@@ -91,7 +91,7 @@
   },
   {
     "file": "bin/recompute-mutation-survival",
-    "find": "        elif token and token in out:",
+    "find": "        elif token and attributed_kill(out, token):",
     "replace": "        elif witness and witness in out:",
     "class": "guard",
     "label": "kill attribution removed (witness text alone kills)",
@@ -115,5 +115,50 @@
     "label": "observation control keeps mtime",
     "kill_witness": "FAIL metadata-only",
     "must": "no vector stats mtime; declared probe so the gap is a named survivor, not counted as covered"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        elif token and attributed_kill(out, token):",
+    "replace": "        elif token and token in out:",
+    "class": "guard",
+    "label": "whole-line token match replaced by substring",
+    "kill_witness": "FAIL witness-prefix",
+    "must": "the kill token MUST be a whole output line; the token of a longer witness is not this witness's token"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "    return r.returncode, (r.stdout or \"\") + \"\\n\" + (r.stderr or \"\")",
+    "replace": "    return r.returncode, (r.stdout or \"\") + (r.stderr or \"\")",
+    "class": "guard",
+    "label": "stream separator removed",
+    "kill_witness": "FAIL split-stream",
+    "must": "stdout and stderr MUST NOT join into a token line neither stream printed"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "KILL_FRAMES = (\"\", \"AssertionError: \")",
+    "replace": "KILL_FRAMES = (\"\",)",
+    "class": "guard",
+    "label": "AssertionError frame dropped",
+    "kill_witness": "FAIL load-bearing",
+    "must": "a token carried as the assertion message (the documented form) MUST count as a kill"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "                     sort_keys=True, separators=(\", \", \": \"), ensure_ascii=True)",
+    "replace": "                     sort_keys=True, separators=(\",\", \":\"), ensure_ascii=False)",
+    "class": "guard",
+    "label": "mutation_sha256 encoding changed",
+    "kill_witness": "FAIL load-bearing",
+    "must": "v0 mutation_sha256 MUST keep the encoding emitted rows already carry"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if witness and (\"\\n\" in witness or \"\\r\" in witness):",
+    "replace": "        if False:",
+    "class": "probe",
+    "label": "multi-line witness precondition removed",
+    "kill_witness": "FAIL",
+    "must": "no vector: whole-line matching already makes such a witness unmatchable (CRASHED); the precondition only names the cause"
   }
 ]

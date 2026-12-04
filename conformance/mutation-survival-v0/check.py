@@ -90,6 +90,7 @@ for v in spec["vectors"]:
     got_verdict = got_status = got_reason = None
     got = {}
     reasons = {}
+    digests = {}
     got_ref = ("<absent>", "<absent>")
     try:
         a = json.load(open(art))
@@ -98,6 +99,7 @@ for v in spec["vectors"]:
         reasons = {r.get("label"): r.get("reason") for r in a.get("results", [])}
         got_ref = (a.get("ref", "<absent>"), a.get("dirty", "<absent>"))
         got = {r.get("label"): r.get("verdict") for r in a.get("results", [])}
+        digests = {r.get("label"): r.get("mutation_sha256") for r in a.get("results", [])}
     except Exception as e:
         print(f"NORUN {v['name']:18} tool exit {rc}, artifact unreadable: {e}"); norun = 1
         continue
@@ -127,6 +129,11 @@ for v in spec["vectors"]:
     for label, exp in want.items():
         if got.get(label) != exp:
             bad.append(f"mutation {label!r} {got.get(label)!r} != {exp!r}")
+    # mutation_sha256 is an identity emitted rows already carry, so its encoding is pinned too: a
+    # serializer change must red here, not silently re-identify historical rows (#99 review).
+    for label, exp in (v.get("expected_mutation_sha256") or {}).items():
+        if digests.get(label) != exp:
+            bad.append(f"mutation_sha256 of {label!r} {digests.get(label)!r} != {exp!r}")
     if v.get("expected_no_results") and got:
         bad.append(f"expected no mutation results, got {sorted(got)}")
     if bad:

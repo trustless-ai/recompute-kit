@@ -9,8 +9,9 @@ mutation catches it.
 
 Method (the automated form of the house rule "prove the check can fail"): for each declared mutation
 — a small semantic change to real source — apply it exactly once, run the suite, restore. A guard
-mutation is KILLED only if the suite fails AND the output carries the attributed kill token
-RECOMPUTE-KILL:<nonce>:<kill_witness>, where <nonce> is fresh for that one mutant run;
+mutation is KILLED only if the suite fails AND an output line IS the attributed kill token
+RECOMPUTE-KILL:<nonce>:<kill_witness> (alone, or as Python's AssertionError line), where <nonce> is
+fresh for that one mutant run;
 SURVIVED if the suite stays green (a fault the tests cannot see); and CRASHED if it died without the
 witness, which is not a kill. Probes are informational: their survivors are the coverage backlog.
 
@@ -39,10 +40,13 @@ mutations.json: [ { "file", "find", "replace", "class", "label", "kill_witness",
   file    path relative to --dir
   find    exact substring that must occur EXACTLY ONCE in the current source (zero => not_applied,
           more than one => ambiguous_application; both UNVERIFIABLE for a guard)
-  kill_witness  REQUIRED on a guard — names the intended assertion. A failure counts as a KILL only
-          if the output contains RECOMPUTE-KILL:<nonce>:<kill_witness>, with <nonce> read from the
-          RECOMPUTE_KILL_NONCE env var of THAT run (the intended assertion emits it in its message).
-          The witness text alone is not enough: an unrelated exception can print it too. Without it a mutant that merely crashed, failed to import or
+  kill_witness  REQUIRED on a guard, one line — names the intended assertion. A failure counts as a
+          KILL only if some output line is exactly RECOMPUTE-KILL:<nonce>:<kill_witness>, or exactly
+          "AssertionError: " followed by it, with <nonce> read from the RECOMPUTE_KILL_NONCE env var
+          of THAT run (the intended assertion emits it in its message). A substring is not enough:
+          a token for a longer witness, a token inside a log line, or one split across stdout and
+          stderr is not this witness's token. The witness text alone is not enough either: an
+          unrelated exception can print it too. Without it a mutant that merely crashed, failed to import or
           misused the harness would be scored as caught: a non-zero exit shows the harness stopped,
           not that anything observed the fault. No inference from exit code or output shape.
   replace the mutated substring
@@ -98,7 +102,20 @@ def run(cmd, cwd, nonce=None):
     else:
         env.pop("RECOMPUTE_KILL_NONCE", None)   # never inherit a caller's nonce
     r = subprocess.run(cmd, cwd=cwd, shell=True, capture_output=True, text=True, env=env)
-    return r.returncode, (r.stdout or "") + (r.stderr or "")
+    # STREAM SEPARATOR. The kill token is matched per output LINE, so the two streams must not run
+    # together: stdout ending mid-token plus stderr carrying the rest joined into one exact token
+    # line nobody printed. (chugarchugarr, #99 follow-up, 2026-12-04.)
+    return r.returncode, (r.stdout or "") + "\n" + (r.stderr or "")
+
+KILL_FRAMES = ("", "AssertionError: ")
+
+def attributed_kill(out, token):
+    """True iff some output line is EXACTLY the token, alone or framed as the last line Python prints
+    for `assert cond, token`. A whole record, not a substring: with substring matching, the token of
+    a longer witness (`...:odd-rejected-strict` for `odd-rejected`), a log line that quotes the token
+    and a token with trailing text all counted as this witness's kill. (chugarchugarr, #99
+    follow-up, 2026-12-04; the same whole-token rule #100 applies to documented identifiers.)"""
+    return any(line.rstrip("\r") in tuple(f + token for f in KILL_FRAMES) for line in out.split("\n"))
 
 def source_ref(d):
     """-> (commit, dirty) for the git tree --dir sits in, or (None, None) outside one. `dir` is a path
@@ -231,6 +248,13 @@ def main():
             results.append({**_lbl(m), "verdict": "UNVERIFIABLE", "reason": "no kill_witness declared"})
             unverifiable = True
             continue
+        # The token is matched as one whole output line, so a witness that spans lines can never be
+        # carried by a single record: it could only be "matched" by a looser relation than the one stated.
+        if witness and ("\n" in witness or "\r" in witness):
+            results.append({**_lbl(m), "verdict": "UNVERIFIABLE",
+                            "reason": "kill_witness spans more than one line, so no single output line can carry its token"})
+            if m.get("class") == "guard": unverifiable = True
+            continue
         # A witness already present in the GREEN baseline proves nothing when it reappears.
         if witness and witness in base_out:
             results.append({**_lbl(m), "verdict": "UNVERIFIABLE",
@@ -256,16 +280,17 @@ def main():
         # mutant run can emit the token. That is RUN attribution. Attribution to the intended
         # assertion rests on the suite emitting the token only from that assertion, which is the
         # suite author's declaration, not something output can prove. (pipavlo82, #99 review.)
-        # Unattributed witness text stays CRASHED.
+        # Unattributed witness text stays CRASHED. And the token must be a whole output line (see
+        # attributed_kill): a substring of a longer line is not this witness's token.
         token = f"RECOMPUTE-KILL:{nonce}:{witness}" if witness else None
         if rc == 0:
             verdict, reason = "SURVIVED", None
-        elif token and token in out:
+        elif token and attributed_kill(out, token):
             verdict, reason = "KILLED", None
         elif witness and witness in out:
             verdict = "CRASHED"
-            reason = (f"exit {rc}: kill_witness {witness!r} appeared without this run's attributed "
-                      "kill token, so no assertion is shown to have refuted the mutant")
+            reason = (f"exit {rc}: kill_witness {witness!r} appeared, but no output line is this run's "
+                      "attributed kill token, so no assertion is shown to have refuted the mutant")
         else:
             verdict = "CRASHED"
             reason = (f"exit {rc} without the declared kill_witness {witness!r} — "
@@ -313,12 +338,16 @@ def _write(a, body):
     open(a.out, "w").write(json.dumps(art, indent=2, sort_keys=True) + "\n")
 
 def mutation_sha256(m):
-    """sha256 over the UTF-8 bytes of the compact, key-sorted JSON object {file, find, replace}:
-    json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=False). Stated exactly so a
-    third party can recompute it; Python's default separators and ASCII escaping are not a spec.
-    (babyblueviper1, #99 review.)"""
+    """Lowercase hex sha256 over the UTF-8 bytes of the key-sorted JSON object {file, find, replace}
+    serialized with separators ", " and ": " and ASCII escaping (ensure_ascii=True), no indentation,
+    BOM or trailing newline. The spec states the escaping byte for byte.
+
+    This is the encoding runs at 658c6b1 already emitted, so it stays the v0 rule: a compact encoding
+    under the same schema id reproduced 0 of the 42 emitted rows, and a reader could not tell which
+    rule produced a row without the producing commit. (pipavlo82 and babyblueviper1, #99 review.)
+    A different encoding needs a new schema id."""
     pre = json.dumps({k: m.get(k) for k in ("file", "find", "replace")},
-                     sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                     sort_keys=True, separators=(", ", ": "), ensure_ascii=True)
     return hashlib.sha256(pre.encode("utf-8")).hexdigest()
 
 def _lbl(m):
