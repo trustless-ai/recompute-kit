@@ -1,6 +1,7 @@
 # recompute-kit MCP server
 
-Exposes the three verbs as MCP tools — `recompute_repo`, `verify_claim`, `recheck_ci` —
+Exposes the verbs as MCP tools — `verify_claim`, `recheck_ci` and the rest (`recompute_repo` is
+not registered until per-job isolation is enforced; see below) —
 each returning compact structured `{pass, ref, evidence}`. The heavy work (clone/compile/
 test, PDF extraction, CI fetch) runs on the host, **off the chat**; only the verdict +
 a short evidence tail crosses the wire. Streamable-HTTP on **:7079**.
@@ -39,6 +40,6 @@ A TCP listen on `:7079` means up. The Echo dashboard (`:7078`) probes it as
 
 | tool | args | returns |
 |---|---|---|
-| `recompute_repo` | `git_url, ref, test_cmd="forge test"` | `{pass, sha, command, evidence}` |
+| `recompute_repo` (not registered) | `git_url, ref, test_cmd="forge test"` | `{pass, sha, command, evidence}` |
 | `verify_claim`   | `source, terms[]`                    | `{all_present, found{}, missing[], evidence}` |
 | `recheck_ci`     | `repo, pr, config_path=""`           | `{all_pass, checks[], config?, evidence}` |
