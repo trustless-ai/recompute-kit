@@ -206,4 +206,6 @@ Dependencies (only what each verb needs):
   `8263/precedence` and `pycryptodome` (`pip install pycryptodome`) for the in-process keccak in
   `recompute-receipt-proof` (falls back to `cast keccak` if absent)
 
+Contributing: [CONTRIBUTING.md](./CONTRIBUTING.md) says how review and credit work here, and [CONTRIBUTORS.md](./CONTRIBUTORS.md) says who has contributed and how.
+
 CC0 — see [LICENSE](./LICENSE).
