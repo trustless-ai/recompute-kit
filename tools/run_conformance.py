@@ -90,8 +90,11 @@ ENVIRONMENT_FAILURE_SIGNATURES = (
 
 
 class Result:
-    def __init__(self, name: str, ok: bool, kind: str, detail: str):
+    # adapter_ran=False marks a result produced before the adapter executed (a runtime precondition stop).
+    # It is structural on purpose: consumers must not infer "never ran" from the wording of `detail`.
+    def __init__(self, name: str, ok: bool, kind: str, detail: str, adapter_ran: bool = True):
         self.name, self.ok, self.kind, self.detail = name, ok, kind, detail
+        self.adapter_ran = adapter_ran
 
 
 @dataclass(frozen=True)
@@ -136,6 +139,37 @@ def exit_code_for_failures(failures: list[Result]) -> int:
     return 1 if any(result.kind in DETERMINATE for result in failures) else 2
 
 
+def check_units(d: pathlib.Path, m: dict) -> list:
+    """-> [(label, manifest)], one unit per declared check, in manifest order.
+
+    A suite may declare several independent checks (each with its own vectors, digest and adapter)
+    instead of one. Reported per check: "pq-key-binding-v0 failed" would hide WHICH of
+    grade/cutoff/rotation/revocation refuted, and a failure that cannot name itself is most of the
+    way back to the problem this runner exists to fix.
+
+    The merge is ASYMMETRIC, and that is load-bearing:
+      vectors  ALWAYS the child's, even when it declares none — a check without vectors has none,
+               it does not inherit the suite's.
+      adapter  the child's only when TRUTHY, so `adapter: {}` INHERITS the suite-level adapter.
+
+    It lives here, once, because anything that inventories what this runner runs has to agree with
+    it. tools/test_self_grading_nonempty.py restated the merge with dict.update() and therefore
+    omitted exactly the `adapter: {}` case the runner accepts — an inventory drifting from the
+    thing it inventories. Import this instead of restating it. (pipavlo82, #77 F3.)
+    """
+    if isinstance(m.get("checks"), list) and m["checks"]:
+        units = []
+        for c in m["checks"]:
+            sub = dict(m)
+            sub.pop("checks", None)
+            sub["vectors"] = c.get("vectors")
+            if c.get("adapter"):
+                sub["adapter"] = c["adapter"]
+            units.append((f"{d.name}/{c.get('name') or '?'}", sub))
+        return units
+    return [(d.name, m)]
+
+
 def run_suite(d: pathlib.Path) -> list:
     manifest = d / "suite.json"
     if not manifest.is_file():
@@ -146,23 +180,7 @@ def run_suite(d: pathlib.Path) -> list:
     except Exception as e:
         return [Result(d.name, False, "RUNNER", f"suite.json is not valid JSON: {e}")]
 
-    # A suite may declare several independent checks (each with its own vectors, digest and
-    # adapter) instead of one. Reported per check: "pq-key-binding-v0 failed" would hide
-    # WHICH of grade/cutoff/rotation/revocation refuted, and a failure that cannot name
-    # itself is most of the way back to the problem this runner exists to fix.
-    if isinstance(m.get("checks"), list) and m["checks"]:
-        out = []
-        for c in m["checks"]:
-            nm = f"{d.name}/{c.get('name') or '?'}"
-            sub = dict(m)
-            sub.pop("checks", None)
-            sub["vectors"] = c.get("vectors")
-            if c.get("adapter"):
-                sub["adapter"] = c["adapter"]
-            out.append(_run_one(d, sub, nm))
-        return out
-
-    return [_run_one(d, m, d.name)]
+    return [_run_one(d, sub, nm) for nm, sub in check_units(d, m)]
 
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -191,6 +209,165 @@ def _check_declared_pins(d: pathlib.Path, m: dict):
         actual = sha256(f)
         if actual != entry["sha256"]:
             return "DRIFT", f"{key} {entry['path']} sha256 {actual[:16]}… != pinned {entry['sha256'][:16]}…"
+    return None
+
+
+# Runtime dependencies are declared, not inferred from stderr. ENVIRONMENT_FAILURE_SIGNATURES classifies AFTER the fact
+# by matching wording, and wording floats with the toolchain (bun-version: latest changed one message and an induced
+# infra break read as a refuted vector, #68). A suite declares what it needs in suite.json:
+#
+#     "runtime": {"commands": ["bun"], "node_packages": ["ethers"], "python_modules": ["rfc8785"],
+#                 "optional_python_modules": ["nacl"]}
+#
+# and the runner verifies all of it BEFORE executing, so a missing dependency is a precondition failure (RUNNER, exit 2)
+# and never reaches a classifier. The list cannot silently exempt what is new: a third-party import in the suite's own
+# sources that the manifest does not declare is NOT COVERED, and the adapter command's interpreter is always checked.
+# Optionality is declared too, never inferred from code shape: `try: import x / except ImportError: raise` looks like a
+# fallback and is not one. Every import must be in python_modules (preflighted) or optional_python_modules (not).
+RUNTIME_KEYS = ("commands", "node_packages", "python_modules", "optional_python_modules")
+_JS_SUFFIXES = (".ts", ".mts", ".cts", ".js", ".mjs", ".cjs")
+_JS_COMMENT = re.compile(r"/\*.*?\*/|(?<![:\"'\\])//[^\n]*", re.S)
+_JS_SPECIFIER = re.compile(
+    r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\bexport\s*\*\s*from\s*)["']([^"'\n]+)["']""")
+
+
+# Node core modules also resolve WITHOUT the node: prefix (import fs from "fs"); they are not packages to declare.
+# From node 22's require("module").builtinModules (top-level names); bun resolves the same names.
+NODE_BUILTINS = frozenset((
+    "assert", "async_hooks", "buffer", "child_process", "cluster", "console", "constants", "crypto", "dgram", "diagnostics_channel", "dns", "domain", "events", "fs", "http", "http2", "https", "inspector", "module", "net", "os", "path", "perf_hooks", "process", "punycode", "querystring", "readline", "repl", "stream", "string_decoder", "sys", "timers", "tls", "trace_events", "tty", "url", "util", "v8", "vm", "wasi", "worker_threads", "zlib"))
+
+
+def _node_package_name(spec: str):
+    """Bare specifier -> package name; None for relative, absolute, URL or runtime-builtin specifiers."""
+    if spec.startswith((".", "/")) or ":" in spec:
+        return None
+    if spec.split("/")[0] in NODE_BUILTINS:
+        return None
+    parts = spec.split("/")
+    return "/".join(parts[:2]) if spec.startswith("@") and len(parts) > 1 else parts[0]
+
+
+def _suite_sources(d: pathlib.Path, suffixes):
+    for f in sorted(d.rglob("*")):
+        if f.is_file() and f.suffix in suffixes and "node_modules" not in f.relative_to(d).parts:
+            yield f
+
+
+def _imported_node_packages(d: pathlib.Path) -> set:
+    found = set()
+    for f in _suite_sources(d, _JS_SUFFIXES):
+        text = _JS_COMMENT.sub("", f.read_text(encoding="utf-8", errors="replace"))
+        for spec in _JS_SPECIFIER.findall(text):
+            name = _node_package_name(spec)
+            if name:
+                found.add(name)
+    return found
+
+
+def _unparseable_python_sources(d: pathlib.Path) -> list:
+    """Suite .py files ast cannot parse. Their imports are invisible to the scan, so they are reported, never skipped."""
+    import ast
+    bad = []
+    for f in _suite_sources(d, (".py",)):
+        try:
+            ast.parse(f.read_bytes())
+        except (SyntaxError, ValueError) as e:
+            bad.append(f"{f.relative_to(d)} ({type(e).__name__}: {e})")
+    return bad
+
+
+def _imported_python_modules(d: pathlib.Path) -> set:
+    import ast
+    local = {f.stem for f in _suite_sources(d, (".py",))} | {x.name for x in d.iterdir() if x.is_dir()}
+    found = set()
+    for f in _suite_sources(d, (".py",)):
+        try:
+            tree = ast.parse(f.read_bytes())
+        except (SyntaxError, ValueError):
+            continue  # reported by _unparseable_python_sources before this scan's result is trusted
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                names = [node.module]
+            else:
+                continue
+            for n in names:
+                top = n.split(".")[0]
+                if top not in sys.stdlib_module_names and top not in local and top != "__future__":
+                    found.add(top)
+    return found
+
+
+def _resolves_node_package(d: pathlib.Path, name: str) -> bool:
+    # Node resolution order: node_modules in the suite dir, then every parent up to the repository root.
+    for base in [d, *d.parents]:
+        if (base / "node_modules" / name / "package.json").is_file():
+            return True
+        if base == ROOT:
+            break
+    return False
+
+
+def _missing_python_modules(d: pathlib.Path, interpreter, names: list) -> list:
+    """Resolve modules in the interpreter adapter.cmd runs, not the runner's own: a suite with its own venv is checked there."""
+    import importlib.util, os, shutil
+    if not names:
+        return []
+    # The adapter runs as `cmd` with cwd=d, so a path-like interpreter (venv/bin/python) resolves from d.
+    exe = None
+    if interpreter:
+        exe = shutil.which(interpreter) if "/" not in interpreter and "\\" not in interpreter else str(d / interpreter)
+    if exe and "/" in interpreter and not os.path.isfile(exe):
+        return [f"{n} (interpreter {interpreter} not found)" for n in names]
+    if not exe or not os.path.basename(exe).startswith("python") or os.path.realpath(exe) == os.path.realpath(sys.executable):
+        return [n for n in names if importlib.util.find_spec(n) is None]
+    probe = "import importlib.util,sys\nfor n in sys.argv[1:]:\n    importlib.util.find_spec(n) is None and print(n)"
+    r = subprocess.run([exe, "-c", probe, *names], cwd=d, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        return [f"{n} (interpreter {interpreter} failed: rc={r.returncode})" for n in names]
+    return r.stdout.split()
+
+
+def _check_runtime(d: pathlib.Path, m: dict, cmd: str):
+    """-> (kind, detail) when a precondition fails, else None. Runs before the adapter, never after it."""
+    import importlib.util, shlex, shutil
+    rt = m.get("runtime", {})
+    if not isinstance(rt, dict) or set(rt) - set(RUNTIME_KEYS) or not all(
+            isinstance(rt.get(k, []), list) and all(isinstance(x, str) and x for x in rt.get(k, [])) for k in RUNTIME_KEYS):
+        return "NOT COVERED", f"runtime must be an object of {'/'.join(RUNTIME_KEYS)} string lists: {rt!r:.120}"
+    declared_node, declared_py = set(rt.get("node_packages", [])), set(rt.get("python_modules", []))
+    optional_py = set(rt.get("optional_python_modules", []))
+    if declared_py & optional_py:
+        return "NOT COVERED", f"declared both required and optional: {', '.join(sorted(declared_py & optional_py))}"
+    undeclared = sorted(_imported_node_packages(d) - declared_node)
+    if undeclared:
+        return "NOT COVERED", f"imports node package(s) not declared in runtime.node_packages: {', '.join(undeclared)}"
+    unparseable = _unparseable_python_sources(d)
+    if unparseable:
+        return "NOT COVERED", f"python source(s) do not parse, so their imports cannot be checked: {'; '.join(unparseable)}"
+    undeclared = sorted(_imported_python_modules(d) - declared_py - optional_py)
+    if undeclared:
+        return "NOT COVERED", f"imports python module(s) not declared in runtime.python_modules: {', '.join(undeclared)}"
+
+    try:
+        interpreter = shlex.split(cmd)[0]
+    except (ValueError, IndexError):
+        interpreter = None
+    # An adapter that is itself a script the scan cannot read (./check, ./gate.sh) hides every command it runs. It must
+    # declare them in runtime.commands; an empty list would be exempt by construction, not verified.
+    script = (d / interpreter).resolve() if interpreter and "/" in interpreter else None
+    if (script is not None and script.is_file() and script.is_relative_to(d.resolve())
+            and script.suffix not in (".py", *_JS_SUFFIXES) and not rt.get("commands")):
+        return "NOT COVERED", f"adapter {interpreter} is not Python or JS, so its dependencies cannot be scanned: declare runtime.commands"
+    commands = list(rt.get("commands", []))
+    if interpreter and "/" not in interpreter and "\\" not in interpreter:
+        commands.insert(0, interpreter)
+    missing = [c for c in dict.fromkeys(commands) if shutil.which(c) is None]
+    missing += [f"node package {n}" for n in sorted(declared_node) if not _resolves_node_package(d, n)]
+    missing += [f"python module {n}" for n in _missing_python_modules(d, interpreter, sorted(declared_py))]
+    if missing:
+        return "RUNNER", f"precondition: runtime dependency missing ({', '.join(missing)}), adapter not run"
     return None
 
 
@@ -245,6 +422,10 @@ def _run_one(d: pathlib.Path, m: dict, label: str) -> Result:
         # say who grades cannot be graded, so it is not run as if it had said.
         return Result(label, False, "NOT COVERED",
                       f"adapter.contract must be one of {'/'.join(ADAPTER_CONTRACTS)}, got {contract!r}")
+
+    runtime_failure = _check_runtime(d, m, cmd)
+    if runtime_failure is not None:
+        return Result(label, False, runtime_failure[0], runtime_failure[1], adapter_ran=False)
 
     stdin_data = b""
     if vec_path:
@@ -407,6 +588,48 @@ def _run_reporter(d: pathlib.Path, cmd: str, label: str, stdin_data: bytes, vec_
     if extra:
         return Result(label, False, "REPORT_CONTRACT", f"EXTRA_RESULT: undeclared result(s) {extra[:5]}")
     return Result(label, True, "SUITE", f"{len(vectors)}/{len(vectors)} reproduced (runner-graded reporter)")
+
+
+def suite_dir(label: str) -> str:
+    """The suite directory a result label belongs to. A suite that declares several checks
+    reports one result per check, labelled "<dir>/<check>" (e.g. "permission-consumption-
+    boundary-v0/conformance"); a single-check suite reports the bare "<dir>"."""
+    return label.split("/", 1)[0]
+
+
+def _precondition_unrun(r) -> bool:
+    """True for the RUNNER result _check_runtime() returns when it stops a suite before its adapter runs."""
+    return r.kind == "RUNNER" and r.adapter_ran is False
+
+
+def classify_declared_uncovered(results, declared, declared_undeclared_vectors) -> list[str]:
+    """Relabel results the uncovered list excuses, and return the suite directories whose
+    entry is STALE (declared uncovered, yet the suite now runs).
+
+    Match on the suite DIRECTORY, not the full result label: `declared` holds directory
+    names, and a multi-check suite's results are labelled "<dir>/<check>", which never
+    equal a bare directory name. Matching the label meant an uncovered entry for any
+    multi-check suite could never be reported stale, so it stayed on the list after the
+    suite started running — the exact drift this list's own header says it must catch.
+    A suite a runtime precondition stopped before its adapter ran is not stale either: it is
+    still unrun. Returned once per directory, in first-seen order."""
+    stale: list[str] = []
+    for r in results:
+        if r.kind == "UNDECLARED" and r.name in declared_undeclared_vectors:
+            r.kind = "DECLARED UNCOVERED"
+            continue
+        d = suite_dir(r.name)
+        if d in declared:
+            if r.kind == "NOT COVERED":
+                r.kind = "DECLARED UNCOVERED"
+            elif _precondition_unrun(r):
+                # a runtime precondition stopped the adapter before it ran: still unrun, so the entry
+                # is not stale, and the RUNNER failure is left as it is (an excuse for "not run" is not
+                # an excuse for a missing dependency)
+                continue
+            elif d not in stale:
+                stale.append(d)
+    return stale
 
 
 def load_declared_uncovered() -> dict[str, str]:
@@ -588,16 +811,7 @@ def main() -> int:
 
     # A declared-uncovered suite is still printed and still counted as not-run. It just
     # does not fail the build, because someone signed their name to it being unrun.
-    stale = []
-    for r in results:
-        if r.kind == "UNDECLARED" and r.name in declared_undeclared_vectors:
-            r.kind = "DECLARED UNCOVERED"
-            continue
-        if r.name in declared:
-            if r.kind == "NOT COVERED":
-                r.kind = "DECLARED UNCOVERED"
-            else:
-                stale.append(r.name)
+    stale = classify_declared_uncovered(results, declared, declared_undeclared_vectors)
 
     # an EXPIRED requires_live exclusion is a deterministic NOT COVERED whatever the suite did (before any status/exit is computed)
     apply_overdue(results, live_exclusion_lifecycle()[1])
