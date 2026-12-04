@@ -53,7 +53,97 @@ def _verdict(rc: int, reversible: bool = False) -> dict:
     return {"verdict": v, "pass": rc == 0, "gate": gate}
 
 
-@mcp.tool()
+# 2026-11-08 incident + PR #88 review (Fede): test_cmd ran through a shell (arbitrary command execution),
+# and the runner still executes the caller's repo code with host-network reach. We can't fully net-isolate
+# the exec on this kernel (no unprivileged netns), so: allowlist test runners with plain args, refuse runner
+# options that name a program to run, allowlist clone hosts, and refuse any host that resolves to a private,
+# loopback, link-local or metadata address (closes the clone-side SSRF). Full isolation of the test step is a
+# deployment-level sidecar (--network none); see bin/recompute-repo and the PR discussion.
+import socket, ipaddress
+_SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
+_SAFE_URL = re.compile(r"^https://([A-Za-z0-9.-]+)(:[0-9]{2,5})?/[A-Za-z0-9._~/-]+$")
+_CLONE_HOSTS = ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org", "git.sr.ht")
+# Every suffix token must match a runner's grammar. Package scripts and npx
+# accept no caller arguments because downstream parsers vary by repository.
+_TEST_SELECTOR = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
+_LOCAL_TEST_PATH = r"(?:\./)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*/?"
+_GO_PACKAGE = r"(?:\.|\./(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*(?:\.\.\.|[A-Za-z0-9_][A-Za-z0-9_.-]*))"
+_PYTEST_FLAGS = (r"-(?:q{1,2}|v{1,3}|x|s)", _LOCAL_TEST_PATH + r"(?:::" + _TEST_SELECTOR + r")*")
+_PYTEST_VALUES = (r"(?:-k|-m)[ =]" + _TEST_SELECTOR,)
+# Each entry has one-token forms and two-token forms (also accepting =).
+_TEST_SCHEMAS = {
+    "forge test": ((r"-v{1,5}",), (r"--match-(?:test|contract)[ =]" + _TEST_SELECTOR,)),
+    "npm test": ((), ()),
+    "npm run test": ((), ()),
+    "pnpm test": ((), ()),
+    "yarn test": ((), ()),
+    "bun test": ((), ()),
+    "pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "python -m pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "python3 -m pytest": (_PYTEST_FLAGS, _PYTEST_VALUES),
+    "cargo test": (
+        (r"--(?:workspace|lib|release|locked|offline)",),
+        (r"(?:-p|--package|--test)[ =]" + _TEST_SELECTOR,),
+    ),
+    "go test": (
+        (r"-(?:v|race|short|cover)", _GO_PACKAGE),
+        (r"-run[ =]" + _TEST_SELECTOR, r"-count[ =][0-9]{1,4}",
+         r"-timeout[ =][1-9][0-9]{0,4}(?:ms|s|m)"),
+    ),
+    "make test": ((r"-k", r"-j[1-9][0-9]?"), ()),
+    "npx hardhat test": ((), ()),
+    "node --test": ((_LOCAL_TEST_PATH,), ()),
+}
+
+
+def _host_is_internal(host: str) -> bool:
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception:
+        return True  # unresolvable → refuse
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return True
+    return False
+
+
+def _check_repo_args(git_url: str, ref: str, test_cmd: str) -> str | None:
+    m = _SAFE_URL.match(git_url or "")
+    if not m:
+        return "git_url must be a plain https URL"
+    host = m.group(1).lower()
+    if host not in _CLONE_HOSTS and not any(host.endswith("." + h) for h in _CLONE_HOSTS):
+        return "clone host not allowed; use one of: " + ", ".join(_CLONE_HOSTS)
+    if _host_is_internal(host):
+        return "clone host resolves to a private/loopback/link-local address"
+    if not _SAFE_REF.match(ref or ""):
+        return "ref must be a plain commit SHA, branch or tag"
+    cmd = " ".join((test_cmd or "").split())
+    runner = next((r for r in _TEST_SCHEMAS if cmd == r or cmd.startswith(r + " ")), None)
+    if not runner:
+        return "test_cmd must start with an allowlisted test runner: " + ", ".join(_TEST_SCHEMAS)
+    return _test_cmd_problem(runner, cmd[len(runner):].split())
+
+
+def _test_cmd_problem(runner: str, args: list[str]) -> str | None:
+    token_patterns, option_patterns = _TEST_SCHEMAS[runner]
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if any(re.fullmatch(pattern, token) for pattern in (*token_patterns, *option_patterns)):
+            index += 1
+            continue
+        if index + 1 < len(args):
+            pair = token + " " + args[index + 1]
+            if any(re.fullmatch(pattern, pair) for pattern in option_patterns):
+                index += 2
+                continue
+        return "test_cmd contains an argument outside the allowed syntax for " + runner
+    return None
+
+
+# Register only once an isolated execution backend is available.
 def recompute_repo(git_url: str, ref: str, test_cmd: str = "forge test") -> dict:
     """Clone a repo at an EXACT ref (commit SHA / branch / tag) and run its tests
     yourself — the atomic recomputation. Green only counts when it ran here.
@@ -61,10 +151,15 @@ def recompute_repo(git_url: str, ref: str, test_cmd: str = "forge test") -> dict
     Args:
         git_url: clone URL of the repo.
         ref: the exact ref to pin (SHA preferred; branch/tag ok).
-        test_cmd: command to run in the repo (default "forge test"; shell operators ok).
+        test_cmd: an allowlisted test runner with runner-specific arguments (default "forge test"; no shell operators).
+            Deliberate limits: pytest -k/-m take a single selector (no expressions such as "not slow"),
+            and go -run takes a plain name, not a regex.
     Returns {pass, sha, git_url, ref, command, evidence}.
     """
-    rc, out, err = _run("recompute-repo", git_url, ref, test_cmd)
+    problem = _check_repo_args(git_url, ref, test_cmd)
+    if problem:
+        return {"pass": False, "sha": None, "git_url": git_url, "ref": ref, "command": test_cmd, "evidence": "refused: " + problem}
+    rc, out, err = _run("recompute-repo", git_url, ref, " ".join(test_cmd.split()))
     m = re.search(r"@ ([0-9a-f]{7,40})", out)
     return {
         "pass": rc == 0,
@@ -212,6 +307,57 @@ def recompute_receipt_proof(rpc_url: str, block: str, target: str,
     }
 
 
+def _sp1_rc(rc, out: str) -> int:
+    """An exit code from recompute-sp1-proof counts as a verdict only with the tool's own verdict line.
+    A traceback also exits 1, and a failure to run the check must never read as a rejection."""
+    # The tool prints exactly one terminal verdict line and exits. Anything else (no verdict line, two
+    # kinds, or the same line twice) is not one clean run, so it is unverifiable (pipavlo82, #93).
+    terminal = [ln for ln in out.splitlines() if ln.startswith(("✓ VERIFIED-GOOD", "✗ VERIFIED-BAD", "⊘ UNVERIFIABLE"))]
+    if len(terminal) != 1:
+        return 2
+    if rc == 1 and terminal[0].startswith("✗ VERIFIED-BAD"): return 1
+    if rc == 0 and terminal[0].startswith("✓ VERIFIED-GOOD"): return 0
+    return 2
+
+
+@mcp.tool()
+def recompute_sp1_proof(vkey: str, public_values_hex: str, proof_hex: str, expect_verdict: str = "",
+                        expect_commitment_id: str = "", expect_input_digest: str = "", selftest: bool = False,
+                        plonk: bool = False, reversible: bool = False) -> dict:
+    """Verify an SP1 Groth16 proof with Succinct's OFFICIAL verifier (mode sp1-groth16.v0:
+    sp1-contracts v6.1.0 @ 2ac5ecb, sources hash-pinned, solc 0.8.20, run locally under forge;
+    no chain, no RPC) and decode what it binds. If the public values carry a FlashProve FPV1
+    block, its verdict, status and digests are returned and the expect_* checks run on them.
+    Cheap: no proving or re-execution, only verification. Scope is proof verification only, not
+    guest re-execution or claim eligibility; the vkey must be pinned by the caller, never taken from the proof.
+
+    Args:
+        vkey: the program's 32-byte verifying key (0x…), e.g. FlashProve's programVKey.
+        public_values_hex: the SP1 public values (0x…).
+        proof_hex: the 356-byte v6.1.0 Groth16 proof (selector|exitCode|vkRoot|nonce|8 words).
+        expect_verdict: optional FPV1 verdict to require (YES, WITHIN_LIMITS, NO, …).
+        expect_commitment_id: optional FPV1 commitment_id to require (0x…).
+        expect_input_digest: optional FPV1 input_digest to require (0x…), e.g. recomputed from the inputs.
+        selftest: also require the verifier to reject four tampered copies.
+        plonk: use mode sp1-plonk.v0 (SP1VerifierPlonk v6.1.0, 964-byte proof) instead of Groth16.
+        reversible: governs the UNVERIFIABLE gate.
+    Returns {verdict, pass, gate, mode, evidence}.
+    """
+    a = [vkey, public_values_hex, proof_hex]
+    if expect_verdict: a += ["--expect-verdict", expect_verdict]
+    if expect_commitment_id: a += ["--expect-id", expect_commitment_id]
+    if expect_input_digest: a += ["--expect-input-digest", expect_input_digest]
+    if selftest: a.append("--selftest")
+    if plonk: a.append("--plonk")
+    try:
+        rc, out, err = _run("recompute-sp1-proof", *a, timeout=900)
+    except subprocess.TimeoutExpired:
+        rc, out, err = None, "", "recompute-sp1-proof timed out (900 s)"
+    rc = _sp1_rc(rc, out)
+    return {**_verdict(rc, reversible), "mode": "sp1-plonk.v0" if plonk else "sp1-groth16.v0",
+            "evidence": _tail(out + ("\n" + err if err.strip() else ""), 14)}
+
+
 @mcp.tool()
 def recompute_commitment(scheme: str, expect: str, args: list[str]) -> dict:
     """Recompute a digest from PUBLIC inputs and compare to a committed value — the
@@ -231,6 +377,49 @@ def recompute_commitment(scheme: str, expect: str, args: list[str]) -> dict:
     }
 
 
+_STEP_GOOD = (
+    "✓ VERIFIED-GOOD", "VERIFIED-GOOD -", "✓ RECOMPUTED", "✓ STANDING",
+    "✓ VALUE-FIDELITY HOLDS", "✓ SEAM 4 HOLDS", "✓ CELL VERIFIED",
+)
+_STEP_BAD = (
+    "✗ VERIFIED-BAD", "VERIFIED-BAD -", "✗ MISMATCH", "✗ NOT STANDING",
+    "✗ RECOMPUTE FAILED", "✗ SEAM 4 FAILED", "✗ GATE REJECTED",
+    "✗ NOT LIFTABLE", "✗ CELL INVALID", "✗ strict parse —", "✗ content strict-parse —",
+)
+_STEP_UNV = ("⊘ UNVERIFIABLE", "… UNVERIFIABLE", "… no expected")
+
+
+def _step_compute_only(recipe: str, args: list[str] | tuple[str, ...]) -> bool:
+    """Four recipes omit their verdict line when called without an expected value to compare against."""
+    return (
+        (recipe in ("8004/agent-id", "ens/namehash") and len(args) == 1)
+        or (recipe == "scope/value-fidelity" and len(args) >= 1 and args[0] == "-")
+        or (recipe == "scope/contest-verify" and len(args) == 3)
+    )
+
+
+def _step_rc(rc, out: str, recipe: str = "", args: list[str] | tuple[str, ...] = ()) -> int:
+    """An exit 0/1 from recompute-step counts as a verdict only with a single matching terminal verdict line.
+    An uncaught exception or shell failure also exits 1, and a failure to run the check must never read as
+    verified-bad (#96 follow-up, pipavlo82). Usage exits (64, etc.) without verdict lines stay as-is so
+    _verdict() reports 'error'."""
+    if rc is None:
+        return 2
+    good = [ln for ln in out.splitlines() if ln.startswith(_STEP_GOOD)]
+    bad = [ln for ln in out.splitlines() if ln.startswith(_STEP_BAD)]
+    unv = [ln for ln in out.splitlines() if ln.startswith(_STEP_UNV)]
+    total = len(good) + len(bad) + len(unv)
+    if rc not in (0, 1, 2):
+        return rc if total == 0 else 2
+    if rc == 2:
+        return 2
+    if rc == 1:
+        return 1 if (total == 1 and len(bad) == 1) else 2
+    if total == 0 and _step_compute_only(recipe, args):
+        return 0
+    return 0 if (total == 1 and len(good) == 1) else 2
+
+
 @mcp.tool()
 def recompute_step(recipe: str = "list", args: list[str] = [], reversible: bool = False) -> dict:
     """Recompute a named step of the agent-standards flow from public inputs, composing
@@ -246,15 +435,22 @@ def recompute_step(recipe: str = "list", args: list[str] = [], reversible: bool 
             the materiality the completeness bond slashes on; tri-state via its guard-7 leg);
             8312/cap-conservation (reserved+confirmed ≤ cap, storage-proven vs stateRoot —
             the indexer-uncheatable audit half of the ERC-8312 cursor);
-            8263/precedence, scope/bond-standing (precedence + Layer-3 defense).
+            8263/precedence, eas/precedence, scope/bond-standing (precedence + Layer-3 defense;
+            precedence outcome_timestamp range: uint64 Unix seconds, 0..18446744073709551615).
         args: the recipe's inputs (see `list`).
         reversible: is the action being gated reversible? Governs the UNVERIFIABLE gate:
             False (default, safe) → fail-closed; True → annotate.
     Returns {recipe, verdict, pass, gate, evidence}. verdict ∈ verified-good /
     verified-bad / unverifiable — "couldn't check" is its own verdict, never a pass.
     """
-    rc, out, err = _run("recompute-step", recipe, *args)
-    v = _verdict(rc, reversible) if recipe != "list" else {"verdict": "n/a", "pass": rc == 0, "gate": "n/a"}
+    try:
+        rc, out, err = _run("recompute-step", recipe, *args)
+    except subprocess.TimeoutExpired:
+        rc, out, err = None, "", "recompute-step timed out (1200 s)"
+    if recipe == "list":
+        v = {"verdict": "n/a", "pass": rc == 0, "gate": "n/a"}
+    else:
+        v = _verdict(_step_rc(rc, out, recipe, args), reversible)
     return {
         "recipe": recipe, **v,
         "evidence": _tail(out + ("\n" + err if err.strip() else ""), 20),
