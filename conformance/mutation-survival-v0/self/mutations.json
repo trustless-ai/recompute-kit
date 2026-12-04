@@ -136,11 +136,11 @@
   },
   {
     "file": "bin/recompute-mutation-survival",
-    "find": "KILL_FRAMES = (\"\", \"AssertionError: \")",
-    "replace": "KILL_FRAMES = (\"\",)",
+    "find": "        if line == token or (line.endswith(token) and line[:-len(token)][-1:] in KILL_FRAME_SEPS):",
+    "replace": "        if line == token:",
     "class": "guard",
-    "label": "AssertionError frame dropped",
-    "kill_witness": "FAIL load-bearing",
+    "label": "runner-frame tail dropped (exact line only)",
+    "kill_witness": "FAIL unittest-message",
     "must": "a token carried as the assertion message (the documented form) MUST count as a kill"
   },
   {
@@ -160,5 +160,13 @@
     "label": "multi-line witness precondition removed",
     "kill_witness": "FAIL",
     "must": "no vector: whole-line matching already makes such a witness unmatchable (CRASHED); the precondition only names the cause"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "KILL_FRAME_SEPS = (\" \", \"\\t\")",
+    "replace": "KILL_FRAME_SEPS = (\" \", \"\\t\", \"-\")",
+    "class": "guard",
+    "label": "tail boundary loosened (glued token accepted)",
+    "kill_witness": "FAIL glued-prefix"
   }
 ]

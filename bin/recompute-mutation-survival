@@ -10,7 +10,7 @@ mutation catches it.
 Method (the automated form of the house rule "prove the check can fail"): for each declared mutation
 — a small semantic change to real source — apply it exactly once, run the suite, restore. A guard
 mutation is KILLED only if the suite fails AND an output line IS the attributed kill token
-RECOMPUTE-KILL:<nonce>:<kill_witness> (alone, or as Python's AssertionError line), where <nonce> is
+RECOMPUTE-KILL:<nonce>:<kill_witness> (alone, or as the tail of the runner's frame), where <nonce> is
 fresh for that one mutant run;
 SURVIVED if the suite stays green (a fault the tests cannot see); and CRASHED if it died without the
 witness, which is not a kill. Probes are informational: their survivors are the coverage backlog.
@@ -41,8 +41,9 @@ mutations.json: [ { "file", "find", "replace", "class", "label", "kill_witness",
   find    exact substring that must occur EXACTLY ONCE in the current source (zero => not_applied,
           more than one => ambiguous_application; both UNVERIFIABLE for a guard)
   kill_witness  REQUIRED on a guard, one line — names the intended assertion. A failure counts as a
-          KILL only if some output line is exactly RECOMPUTE-KILL:<nonce>:<kill_witness>, or exactly
-          "AssertionError: " followed by it, with <nonce> read from the RECOMPUTE_KILL_NONCE env var
+          KILL only if some output line is exactly RECOMPUTE-KILL:<nonce>:<kill_witness>, or ENDS with
+          it right after a space or tab (the runner's frame: "AssertionError: ", pytest's
+          "E       AssertionError: ", unittest's "... : "), with <nonce> read from the RECOMPUTE_KILL_NONCE env var
           of THAT run (the intended assertion emits it in its message). A substring is not enough:
           a token for a longer witness, a token inside a log line, or one split across stdout and
           stderr is not this witness's token. The witness text alone is not enough either: an
@@ -107,15 +108,23 @@ def run(cmd, cwd, nonce=None):
     # line nobody printed. (chugarchugarr, #99 follow-up, 2026-12-04.)
     return r.returncode, (r.stdout or "") + "\n" + (r.stderr or "")
 
-KILL_FRAMES = ("", "AssertionError: ")
+KILL_FRAME_SEPS = (" ", "\t")
 
 def attributed_kill(out, token):
-    """True iff some output line is EXACTLY the token, alone or framed as the last line Python prints
-    for `assert cond, token`. A whole record, not a substring: with substring matching, the token of
-    a longer witness (`...:odd-rejected-strict` for `odd-rejected`), a log line that quotes the token
-    and a token with trailing text all counted as this witness's kill. (chugarchugarr, #99
-    follow-up, 2026-12-04; the same whole-token rule #100 applies to documented identifiers.)"""
-    return any(line.rstrip("\r") in tuple(f + token for f in KILL_FRAMES) for line in out.split("\n"))
+    """True iff some output line IS the token, or ENDS with it right after a space or tab. The token
+    must be the whole tail of a record, never a substring: the token of a longer witness
+    (`...:odd-rejected-strict` for `odd-rejected`), a token with trailing text, a token glued to a
+    preceding word and one split across stdout and stderr all stay unattributed. (chugarchugarr, #99
+    follow-up, 2026-12-04.) The tail form is what the runners actually print for `assert cond, token`:
+    plain Python `AssertionError: <token>`, pytest `E       AssertionError: <token>` and
+    `FAILED t.py::f - AssertionError: <token>`, unittest `AssertionError: True is not false : <token>`.
+    An exact-frame list only matched the first, so a real attributed kill under pytest or a unittest
+    assert* scored CRASHED and the run UNVERIFIABLE. (babyblueviper1, #99 review at 3866514.)"""
+    for line in out.split("\n"):
+        line = line.rstrip("\r")
+        if line == token or (line.endswith(token) and line[:-len(token)][-1:] in KILL_FRAME_SEPS):
+            return True
+    return False
 
 def source_ref(d):
     """-> (commit, dirty) for the git tree --dir sits in, or (None, None) outside one. `dir` is a path

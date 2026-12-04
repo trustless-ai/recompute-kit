@@ -173,6 +173,31 @@
         "is_even always-true": "exit 1 without the declared kill_witness 'odd-rejected' — the mutant died unobserved, which is not a kill"
       },
       "note": "STREAM SEPARATOR control. stdout ends mid-token and stderr carries the last character. Joining the streams without a separator made an exact token line that no stream printed. (chugarchugarr, #99 follow-up, 2026-12-04.)"
+    },
+    {
+      "name": "unittest-message",
+      "fixture": "fixtures/unittest-message",
+      "class": "guard",
+      "expected_exit": 0,
+      "expected_verdict": "verified-good",
+      "expected_mutations": {
+        "is_even always-true": "KILLED"
+      },
+      "note": "RUNNER-FRAME control. The intended unittest assertion fires with this run's token as its msg; unittest prints 'AssertionError: True is not false : <token>' (pytest: 'E       AssertionError: <token>'). An exact frame list scored this CRASHED / UNVERIFIABLE. The token as the whole tail of the line, after a space, is this run's kill. (babyblueviper1, #99 review at 3866514.)"
+    },
+    {
+      "name": "glued-prefix",
+      "fixture": "fixtures/glued-prefix",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "is_even always-true": "CRASHED"
+      },
+      "expected_reasons": {
+        "is_even always-true": "exit 1: kill_witness 'odd-rejected' appeared, but no output line is this run's attributed kill token, so no assertion is shown to have refuted the mutant"
+      },
+      "note": "TAIL-BOUNDARY control. Another assertion's message ends with this run's token glued to a longer word ('NOT-RECOMPUTE-KILL:...'). A bare endswith would return KILLED; the tail form needs a space or tab before the token. (babyblueviper1, #99 review at 3866514.)"
     }
   ]
 }
