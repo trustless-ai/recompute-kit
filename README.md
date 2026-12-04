@@ -95,6 +95,14 @@ bin/recompute-sp1-proof <vkey> <public_values> <proof> [--plonk] [--expect-verdi
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC
 can't fake a value, because the proof has to root to the canonical block header.
 
+Two converters package evidence as a portable receipt, which `recompute-kit-verify` (`verify/`)
+checks offline:
+
+| tool | does | does **not** establish |
+|---|---|---|
+| `attestation-to-receipt` | wraps a gateway WYRIWE attestation (L1–L3 hashes, on-chain record, EIP-712 signature) as an evidence capsule and portable proof object | the attestation itself: re-deriving the hashes, reading the anchor and recovering the signer stay the `/verify` job |
+| `export-portable-object` | wraps an existing `receiptos.evidence_capsule.v0` as a portable proof object, byte-identical on re-export; fails closed if the stored `receipt_root` does not recompute | proof validity: a matching root binds identity and integrity only, and `verifier_result` is carried verbatim |
+
 ## Layer 2 — recipe layer (`recompute-step`)
 
 Each recipe is one step of the agent-standards flow, recomputed from public inputs by composing
@@ -104,7 +112,7 @@ the primitives. `recompute-step list` prints the catalog.
 |---|---|
 | input provenance (ERC-8299 / WYRIWE) | `wyriwe/raw` · `wyriwe/pipeline` |
 | identity & dispatch (ERC-8004 / ERC-8301) | `8004/agent-id` · `8301/task-hash` · `ens/namehash` · `name/keccak-binding` |
-| verify & precedence (ERC-8274 / ERC-8263) | `8274/verify` · `8263/precedence` |
+| verify & precedence (ERC-8274 / ERC-8263 / EAS) | `8274/verify` · `8263/precedence` · `eas/precedence` |
 | eligibility & reputation (ReceiptOS / ERC-8275) | `receiptos/receipt-hash` · `receiptos/ruleset-version` · `receiptos/canonicalize` · `8275/reputation` |
 | observation-completeness (scope-contestation) | `scope/binding` · `scope/value-fidelity` · `scope/value-fidelity-onchain` · `scope/contest-verify` · `scope/suite` |
 | bounded actions (ERC-8312) | `8312/cap-conservation` · `8312/budget-substrate` |
@@ -179,8 +187,8 @@ because "no gate" and "green gate" must never read the same.
 
 ## MCP server
 
-`mcp/server.py` (FastMCP, streamable-HTTP on `:7079`) exposes 8 tools — `verify_claim`, `recheck_ci`, `recompute_onchain`, `recompute_commitment`,
-`recompute_storage_proof`, `recompute_receipt_proof`, `recompute_step`, and `conformance_run`
+`mcp/server.py` (FastMCP, streamable-HTTP on `:7079`) exposes 9 tools — `verify_claim`, `recheck_ci`, `recompute_onchain`, `recompute_commitment`,
+`recompute_storage_proof`, `recompute_receipt_proof`, `recompute_sp1_proof`, `recompute_step`, and `conformance_run`
 (grade a candidate against a hash-pinned suite) — each returning compact
 `{verdict, pass, gate, evidence}`. `recompute_repo` is not registered: a test command runs whatever
 code the cloned repository ships, so it stays off until per-job isolation (a `--network none` worker)
