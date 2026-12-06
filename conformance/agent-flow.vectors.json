@@ -1,6 +1,6 @@
 {
   "name": "agent-flow conformance vectors",
-  "version": "0.12",
+  "version": "0.13",
   "note": "public inputs -> expected recompute. 'conformant' = an impl reproduces every expected. The on-chain 8274 verify is a contract call, not a pure recompute, so it is checked separately (not a vector). Layer-3 bond-standing is a pure recompute over public survival(bondId) state, so it IS a vector; the live cast-call form is recompute-step scope/bond-standing. | v0.2: added 8312/budget-substrate vectors (IBudgetSubstrate: remaining = cap - spent, spent ≤ cap) — spec-formalized alias of the 8312/cap-conservation invariant. | v0.3: +8281/observation-digest (OCP digest = keccak256(observation), canonicalized from the Rust SDK's inline golden so all SDKs gate on one vector, not each impl's) + 8275 no-resolved-history edge (gw=gl=0 -> winRate null, fails-closed per the 'incomplete window' doctrine; surfaced porting the Rust compute_win_rate which returns None where the naive handler div-by-zero'd). | v0.4: +8275-reputation-rounding-tie (gw=1,gl=31 -> 1/32=0.03125 exact tie; pins half-away-from-zero as the shared rounding convention, matching Rust f64::round(), since Python's round() gives a different answer here -- the reference handler itself was hardened to Decimal+ROUND_HALF_UP in the same pass, not just the vector added). | v0.4: declared rounding_convention (canonical structured rule + content-hash, gated in the runner) + a fuzz family of 5 non-binary-exact 4dp ties (denom 800) that catch naive round()/f64::round which the binary-exact 1/32 tie passes — three green suites said nothing about a naive impl until this family. Basis-points is the endpoint (removes the rule by construction). | v0.5: +ens/contenthash (ENSIP-7 IPFS contenthash encoding = 0xe301 ‖ CID bytes) — the value the first ENS-write MCP sets via setContenthash; gates the ENS write leg's encoding, recomputable.",
   "vectors": [
     {
@@ -83,6 +83,94 @@
         "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
       },
       "expected": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec"
+    },
+    {
+      "id": "8301-reply-hash",
+      "step": "8301/reply-hash",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "replyHash = keccak256(abi.encode(bytes32 operationId, bytes32 outputHash, uint256 timestamp, address replier, keccak256(abi.encodePacked(prevTaskHashes)), bytes32 workflowRunId)). Same golden as agent-sdk#30. prevTaskHashes is empty here, so it pins the encoding only: inner = keccak256('') = 0xc5d2…a470, not bytes32(0). A contract MUST still reject an empty prevTaskHashes on submission.",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": 1700000000,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0x",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0x7bb5fd45a80bd78d3906574577b48905ac4f6e70e9bd4d4147399f5aa8ab2c15"
+    },
+    {
+      "id": "8301-reply-hash-chained",
+      "step": "8301/reply-hash",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "a reply to the 8301-task-hash task: prevTaskHashes = [that vector's taskHash], so the flow chains task -> reply. timestamp is strictly after the task's (ERC-8301 onAgentReply step 4).",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": 1700000060,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0xb002be2a9d5481277bc405fd2d288ba516f0e6763b3904a667cfc5ee0e66dcb7"
+    },
+    {
+      "id": "8301-reply-digest",
+      "step": "8301/reply-digest",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "replyDigest = keccak256(abi.encode(bytes32 outputHash, address replier, keccak256(abi.encodePacked(prevTaskHashes)), bytes32 workflowRunId)). Inputs are the full reply from 8301-reply-hash-chained; operationId and timestamp are present and MUST NOT be hashed.",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": 1700000060,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0x6dac370bd275b74a186014a2e7a35b045c9069d45a50491829c9cae248fb50fd"
+    },
+    {
+      "id": "8301-reply-digest-retry",
+      "step": "8301/reply-digest",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "the retry-vs-conflict discriminator: the same reply resubmitted later differs ONLY in timestamp and MUST share 8301-reply-digest's digest, so the contract resolves it as a logical retry and returns the stored replyHash. An impl that folds timestamp or operationId into the digest fails this vector.",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": 1700000120,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0x6dac370bd275b74a186014a2e7a35b045c9069d45a50491829c9cae248fb50fd"
+    },
+    {
+      "id": "8301-reply-digest-conflict",
+      "step": "8301/reply-digest",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "same operationId, replier, tasks and run, different outputHash: the digest MUST differ, so reusing the operationId reverts as an operation-ID conflict instead of passing as a retry. must_not_equal is the retry digest.",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000001",
+        "timestamp": 1700000060,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0x8f382d1f19ae44f2051531aeac86527314b0b4f1e5531ccd3be550feef546bc8",
+      "must_not_equal": "0x6dac370bd275b74a186014a2e7a35b045c9069d45a50491829c9cae248fb50fd"
+    },
+    {
+      "id": "8301-operation-key",
+      "step": "8301/operation-key",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "operationKey = keccak256(abi.encode(bytes32 workflowRunId, address replier, bytes32 operationId)), the RECOMMENDED formula (an equivalent nested mapping is also conformant, so this pins the formula, not the storage layout). Scopes operationId to run and replier.",
+      "inputs": {
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "expected": "0x8ccc45bc3b6271c0febca56be876c9eacb124cf4484a769ff3b13eb268475261"
     },
     {
       "id": "8275-reputation",
