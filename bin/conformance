@@ -55,6 +55,22 @@ def recompute(v):
                    i["stage"], i["taskSeq"], i["inputHash"], i["timestamp"],
                    i["expiresAt"], inner, i["workflowRunId"])
         return cast("keccak", enc)
+    if s == "8301/reply-hash":
+        inner = cast("keccak", i["prevTaskHashesPacked"])
+        enc = cast("abi-encode", "f(bytes32,bytes32,uint256,address,bytes32,bytes32)",
+                   i["operationId"], i["outputHash"], i["timestamp"], i["replier"],
+                   inner, i["workflowRunId"])
+        return cast("keccak", enc)
+    if s == "8301/reply-digest":
+        # Excludes timestamp and operationId: a retry carries a later timestamp and must still match.
+        inner = cast("keccak", i["prevTaskHashesPacked"])
+        enc = cast("abi-encode", "f(bytes32,address,bytes32,bytes32)",
+                   i["outputHash"], i["replier"], inner, i["workflowRunId"])
+        return cast("keccak", enc)
+    if s == "8301/operation-key":
+        enc = cast("abi-encode", "f(bytes32,address,bytes32)",
+                   i["workflowRunId"], i["replier"], i["operationId"])
+        return cast("keccak", enc)
     if s == "8275/reputation":
         # canonical INPUT recompute: winRate = gated_wins/(gated_wins+gated_losses), checked vs the
         # ledger's PUBLISHED winRate (primary artifact). The composite score is an impl-defined view,
