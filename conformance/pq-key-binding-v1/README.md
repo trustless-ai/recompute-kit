@@ -70,6 +70,14 @@ swapped for a foreign, unregistered namespace and asserts an identical `ADMIT`. 
 the namespace (e.g. rejecting anything outside `kya.pq_key_binding.*`) reds exactly that case and nothing else.
 Surfaced by zexoverz reading the v1 head (magicians #19).
 
+## Revocation before activation (R < B)
+
+A binding revoked before its own activation boundary makes the chain malformed, from the later of `R`
+and the binding's anchor time on: an artifact anchored there is `chain_malformed`/unverifiable, one
+anchored earlier resolves as if the revocation did not exist, and `R = B` is allowed. Rule and the
+twelve cases at the end of the cutoff vectors are copied unchanged from ERC-8373 assets at
+[ethereum/ERCs#2317](https://github.com/ethereum/ERCs/pull/2317) head `cdffe6a`.
+
 ## Manifest-chain `governs_from` resolution (spec §10.2.1)
 
 `manifest_resolve.py` is the chain-completeness half of `governs_from`: the earliest manifest that
@@ -95,7 +103,7 @@ manifest all break the right case).
 
 ## Run
 ```
-python3 cutoff_enforce.py   pq-key-binding-v1.cutoff-vectors.json    # 51/51 reproduced
+python3 cutoff_enforce.py   pq-key-binding-v1.cutoff-vectors.json    # 63/63 reproduced
 python3 manifest_resolve.py pq-key-binding-v1.manifest-vectors.json  # 7/7 reproduced
 ```
 
