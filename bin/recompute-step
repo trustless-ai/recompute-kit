@@ -95,6 +95,17 @@ recompute-step recipes (start: the two steps we built end-to-end)
                      inner = keccak256(abi.encodePacked([])) = keccak256("") =
                      0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470 — NOT
                      bytes32(0) (Fede's flag; the kit already computes this, the conformance vector pins it).
+    8301/reply-hash  <operationId> <outputHash> <timestamp> <replier> <workflowRunId> <expected> [prevTaskHashesPacked]
+                     replyHash = keccak256(abi.encode(bytes32 operationId, bytes32 outputHash, uint256 timestamp,
+                       address replier, keccak256(abi.encodePacked(prevTaskHashes)), bytes32 workflowRunId))
+    8301/reply-digest <outputHash> <replier> <workflowRunId> <expected> [prevTaskHashesPacked]
+                     replyDigest = keccak256(abi.encode(bytes32 outputHash, address replier,
+                       keccak256(abi.encodePacked(prevTaskHashes)), bytes32 workflowRunId))
+                     excludes timestamp and operationId: equal digest under one operationKey = retry,
+                     different digest = operation-ID conflict (ERC-8301 onAgentReply step 1).
+    8301/operation-key <workflowRunId> <replier> <operationId> <expected>
+                     operationKey = keccak256(abi.encode(bytes32 workflowRunId, address replier, bytes32 operationId))
+                     (the RECOMMENDED formula; a nested mapping is equally conformant)
 
   PRECEDENCE — ERC-8263 anchor (value-fidelity type-2)
     8263/precedence  <digest> <ots_proof_url_or_file> [outcome_timestamp]
@@ -321,6 +332,36 @@ PYEOF
     exec "$BIN/recompute-commitment" abi-keccak "$expected" \
       "f(uint8,uint256,bytes32,uint256,uint256,bytes32,bytes32)" \
       "$stage" "$seq" "$inh" "$ts" "$exp_at" "$inner" "$run" ;;
+
+  8301/reply-hash)
+    op="${2:?need operationId}"; outh="${3:?need outputHash}"; ts="${4:?need timestamp}"
+    replier="${5:?need replier}"; run="${6:?need workflowRunId}"
+    expected="${7:?need expected replyHash}"; prev="${8:-0x}"
+    command -v cast >/dev/null || { echo "need foundry (cast)" >&2; exit 69; }
+    inner="$(cast keccak "$prev")"
+    echo "→ 8301/reply-hash: keccak256(abi.encode(operationId,outputHash,timestamp,replier,keccak(prevTaskHashes),workflowRunId))"
+    echo "  prevTaskHashes hash = $inner"
+    exec "$BIN/recompute-commitment" abi-keccak "$expected" \
+      "f(bytes32,bytes32,uint256,address,bytes32,bytes32)" \
+      "$op" "$outh" "$ts" "$replier" "$inner" "$run" ;;
+
+  8301/reply-digest)
+    outh="${2:?need outputHash}"; replier="${3:?need replier}"; run="${4:?need workflowRunId}"
+    expected="${5:?need expected replyDigest}"; prev="${6:-0x}"
+    command -v cast >/dev/null || { echo "need foundry (cast)" >&2; exit 69; }
+    inner="$(cast keccak "$prev")"
+    echo "→ 8301/reply-digest: keccak256(abi.encode(outputHash,replier,keccak(prevTaskHashes),workflowRunId)) (no timestamp, no operationId)"
+    echo "  prevTaskHashes hash = $inner"
+    exec "$BIN/recompute-commitment" abi-keccak "$expected" \
+      "f(bytes32,address,bytes32,bytes32)" "$outh" "$replier" "$inner" "$run" ;;
+
+  8301/operation-key)
+    run="${2:?need workflowRunId}"; replier="${3:?need replier}"; op="${4:?need operationId}"
+    expected="${5:?need expected operationKey}"
+    command -v cast >/dev/null || { echo "need foundry (cast)" >&2; exit 69; }
+    echo "→ 8301/operation-key: keccak256(abi.encode(workflowRunId,replier,operationId))"
+    exec "$BIN/recompute-commitment" abi-keccak "$expected" \
+      "f(bytes32,address,bytes32)" "$run" "$replier" "$op" ;;
 
   8263/precedence)
     digest="${2:?need OTS digest (event_id stamped)}"; proof="${3:?need .ots proof url or file}"
