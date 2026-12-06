@@ -198,6 +198,34 @@
         "is_even always-true": "exit 1: kill_witness 'odd-rejected' appeared, but no output line is this run's attributed kill token, so no assertion is shown to have refuted the mutant"
       },
       "note": "TAIL-BOUNDARY control. Another assertion's message ends with this run's token glued to a longer word ('NOT-RECOMPUTE-KILL:...'). A bare endswith would return KILLED; the tail form needs a space or tab before the token. (babyblueviper1, #99 review at 3866514.)"
+    },
+    {
+      "name": "empty-find",
+      "fixture": "fixtures/empty-find",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "empty find on an empty, never-imported file": "UNVERIFIABLE"
+      },
+      "expected_reasons": {
+        "empty find on an empty, never-imported file": "not_applied (empty find)"
+      },
+      "note": "EMPTY-FIND control. On an empty file \"\".count(\"\") == 1, so an empty `find` read as applied exactly once; the empty file skipped the observation control, and a file the suite never imports was graded SURVIVED / verified-bad, exit 1, where 9f41eac said NOT OBSERVED, exit 2. An empty __init__.py is the realistic target. (zexoverz, #99 review, 2026-12-06.)"
+    },
+    {
+      "name": "outside-dir",
+      "fixture": "fixtures/outside-dir",
+      "class": "guard",
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "file outside --dir": "UNVERIFIABLE"
+      },
+      "expected_reasons": {
+        "file outside --dir": "file_outside_dir"
+      },
+      "note": "CONFINEMENT control. A mutation `file` that resolves outside --dir (here ../load-bearing/mod.py) is never run: otherwise the observation control could write NULs over a real file outside the workspace copy. (zexoverz, #99 review, 2026-12-06.)"
     }
   ]
 }

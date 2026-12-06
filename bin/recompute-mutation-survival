@@ -205,8 +205,19 @@ def main():
     # revalidated on (mtime, size). Residual, stated not hidden: a suite that hashes the file
     # without executing it still reads as observed; binding observation to execution of the exact
     # mutated subject needs an adapter (coverage/tracing), which this stdlib tool does not have.
+    # CONFINEMENT. A mutation's `file` names a file INSIDE --dir. An absolute path or a `../` path
+    # would let the observation control below write NULs over a real file outside the workspace copy,
+    # which the comment above says cannot happen. Such a mutant is UNVERIFIABLE, never run.
+    # (zexoverz, #99 review, 2026-12-06.)
+    root_real = os.path.realpath(a.dir)
+    def _inside(rel):
+        p = os.path.realpath(os.path.join(a.dir, rel))
+        return os.path.commonpath([root_real, p]) == root_real and p != root_real
+
     observed = {}
     for rel in dict.fromkeys(m["file"] for m in muts):
+        if not _inside(rel):
+            continue                      # reported as its own UNVERIFIABLE below; never touched
         target = os.path.join(a.dir, rel)
         if not os.path.exists(target):
             continue                      # "file not found" is already its own UNVERIFIABLE below
@@ -227,6 +238,10 @@ def main():
     unverifiable = False
     guard_survived = False
     for m in muts:
+        if not _inside(m["file"]):
+            results.append({**_lbl(m), "verdict": "UNVERIFIABLE", "reason": "file_outside_dir"})
+            if m.get("class") == "guard": unverifiable = True
+            continue
         full = os.path.join(a.dir, m["file"])
         try:
             src = open(full, encoding="utf-8").read()
@@ -242,6 +257,15 @@ def main():
         # PRECONDITION 1 — applied EXACTLY ONCE. Presence is not application: testing with `in`
         # and applying with replace(..., 1) silently mutates the first occurrence, which may not be
         # the site `must` refers to. (zexoverz, :67)
+        # An EMPTY `find` is not a mutation site. "".count("") == 1 on an empty file, so it would read
+        # as applied exactly once; the empty file skips the observation control (nothing to destroy),
+        # and a file the suite never imports was graded SURVIVED / verified-bad, exit 1, where the
+        # earlier tool said NOT OBSERVED. An empty __init__.py is the realistic target. (zexoverz,
+        # #99 review, 2026-12-06.)
+        if not m.get("find"):
+            results.append({**_lbl(m), "verdict": "UNVERIFIABLE", "reason": "not_applied (empty find)"})
+            if m.get("class") == "guard": unverifiable = True
+            continue
         hits = src.count(m["find"])
         if hits != 1:
             reason = "not_applied" if hits == 0 else f"ambiguous_application ({hits} occurrences)"

@@ -168,5 +168,21 @@
     "class": "guard",
     "label": "tail boundary loosened (glued token accepted)",
     "kill_witness": "FAIL glued-prefix"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if not m.get(\"find\"):\n            results.append({**_lbl(m), \"verdict\": \"UNVERIFIABLE\", \"reason\": \"not_applied (empty find)\"})",
+    "replace": "        if False:\n            results.append({**_lbl(m), \"verdict\": \"UNVERIFIABLE\", \"reason\": \"not_applied (empty find)\"})",
+    "class": "guard",
+    "label": "empty find accepted as applied",
+    "kill_witness": "FAIL empty-find"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        return os.path.commonpath([root_real, p]) == root_real and p != root_real",
+    "replace": "        return True",
+    "class": "probe",
+    "label": "confinement to --dir removed",
+    "note": "Without confinement the outside-dir vector cannot run at all (the tool writes into a path outside its workspace copy and stops), so check.py reports NORUN, not a determinate FAIL. Declared a probe: a named survivor, not counted as covered."
   }
 ]

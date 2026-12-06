@@ -46,6 +46,12 @@ This guard lives at **this tool's own boundary** rather than in the repo-wide sw
 sweep discovers suites by the presence of a `mutation_check.py` and this suite does not have one — it
 would be exempt by construction. A sweep should land an enforcement, not a list.
 
+**Confinement.** A mutation's `file` MUST resolve inside `--dir`. One that resolves outside it (an
+absolute path, or one climbing out with `../`) is UNVERIFIABLE with reason `file_outside_dir` and
+is never run, so neither the observation control nor the mutant can write outside the workspace
+copy. Vector `outside-dir`; its guard is a `probe`, because with confinement removed the tool
+cannot run that vector at all (NORUN), which is not a determinate refutation.
+
 ## The kill relation — CRASH is not a KILL
 
 A `guard` mutation is **KILLED** only when both hold:
@@ -53,7 +59,9 @@ A `guard` mutation is **KILLED** only when both hold:
 1. the mutation applied **exactly once** — `find` occurs once in the file. Zero occurrences is
    `not_applied`, more than one is `ambiguous_application`; both are UNVERIFIABLE, because
    `replace(..., 1)` would otherwise mutate the first site, which need not be the site `must`
-   refers to;
+   refers to. An **empty** `find` is never a mutation site: it is `not_applied (empty find)`,
+   UNVERIFIABLE, because `"".count("") == 1` would otherwise read as applied once on an empty file
+   (an empty `__init__.py`), which also skips the observation control;
 2. the suite failed **and** some output line **is** the **attributed kill token**
    `RECOMPUTE-KILL:<nonce>:<kill_witness>`, where `<nonce>` is the value of `RECOMPUTE_KILL_NONCE`
    that the tool generated for **that one mutant run**. See "Whole-line match" below.
@@ -195,6 +203,7 @@ name of the vector that must red when that guard is disabled:
 | kill relation degraded to any non-zero exit | `crashing` |
 | SURVIVED / KILLED branches swapped | `load-bearing` |
 | applied-exactly-once precondition | `not-applied` |
+| empty `find` refused | `empty-find` |
 | baseline-green precondition | `red-baseline` |
 
 **This is bounded, not circular.** A mutant that breaks the tool badly enough to stop it running

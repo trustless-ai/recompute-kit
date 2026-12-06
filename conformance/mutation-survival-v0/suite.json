@@ -2,11 +2,11 @@
   "profile": "mutation_survival.v0",
   "vectors": {
     "path": "mutation-survival-v0.vectors.json",
-    "sha256": "0c22cdbf5cf4a250ed4323a4c08dbbbc849d84b8a361eaa865a72179343a7ec0"
+    "sha256": "f11fbac02673d75273f3af94a5b7ac6e09f627f4430b7e454a4451c91f50f904"
   },
   "spec": {
     "path": "mutation-survival-v0.spec.md",
-    "sha256": "51cc817a83850ed4a30735222b2d6d43fa8f18479f281963b445e64526048154"
+    "sha256": "54e175bced668846b23edf9268b2b54d523abd86a833f31a1459cdd85aa3483a"
   },
   "checker": {
     "path": "check.py",
@@ -15,7 +15,7 @@
   "dependencies": [
     {
       "path": "../../bin/recompute-mutation-survival",
-      "sha256": "1b7f1a693c6cfd5d77e9832ac15c09485ec894b48c88ff8758fb53708919a1fa"
+      "sha256": "e10c67ed3c720c9062dbb0cf6d1eb87d9d684d55f6c19bfeb29243f865a76305"
     }
   ],
   "adapter": {
