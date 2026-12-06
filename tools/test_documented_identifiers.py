@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every hash and address quoted in a .md must be accounted for, offline.
 
-A documented identifier is a claim like any other. Three of the convention hashes in
+A documented identifier is a claim like any other. The convention hashes in
 `BASIS_POINTS_CUTOVER_MATRIX.md` are DERIVED values -- `sha256` over a convention descriptor in
 `mcp/conventions.py` -- so editing a descriptor silently invalidates the document that quotes the
 old digest, and nothing noticed. That is the ordinary drift this repo exists to catch, in prose.
@@ -39,6 +39,17 @@ So each identifier must fall into exactly one declared account:
   ONCHAIN   a fact no offline check can settle -- a transaction hash, a deployed address. Declared
             WITH the chain and block to check it against, because "we cannot verify this here" has
             to be written down rather than inferred from the absence of a check.
+  FILE      a BARE 64-hex digest (no 0x, the way READMEs quote file digests) that is the sha256 of a
+            file tracked in this repo TODAY. Recomputed here from the bytes, so editing that file
+            leaves the quoted digest unaccounted, and this check goes red. (zexoverz, #81 review: a
+            newline added to the erc8275 vectors file left `--vectors-sha256 01d354ec...` stale, and
+            the 0x-only sweep stayed green.)
+  EXTERNAL  a bare digest of an artifact OUTSIDE this repo (another repo's file at a pinned commit, a
+            profile digest computed by another tool). Declared with where to recompute it, for the same
+            reason as ONCHAIN.
+
+A bare digest is first tried as a 32-byte hash (DERIVED, PINNED, OUTSIDE_CI, ONCHAIN), then FILE, then
+EXTERNAL; anything else fails.
 
 ⚠ This test is deliberately OFFLINE. It does not reach an RPC: CI must not go red because a public
 endpoint rate-limited us, and a network failure must not be able to look like a stale document.
@@ -69,6 +80,9 @@ import conventions  # noqa: E402
 from run_conformance import load_declared_uncovered  # noqa: E402  (the runner's own list of excused suites)
 
 HASH = re.compile(r"0x[0-9a-fA-F]{64}\b")
+# A bare 64-hex digest, as a whole token: not glued to more hex on either side (a signature or a
+# longer blob), and not the tail of a 0x-prefixed hash, which HASH already reads.
+BARE = re.compile(r"(?<![0-9a-fA-Fx])[0-9a-fA-F]{64}(?![0-9a-fA-F])")
 ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}\b")
 
 # Identifiers that no offline check can settle. Each says where to verify it by hand.
@@ -87,6 +101,24 @@ ONCHAIN = {
     "0xa46ea4fc5889ad35a1487e1ed04dccfa872146b9":
         "0G mainnet · 0G Compute response signer (EOA, off-chain signer) · "
         "pinned by conformance/tee-inference-enclave-v0 vectors",
+}
+
+
+# Bare digests of artifacts outside this repo. Each says where to recompute it by hand.
+EXTERNAL = {
+    "280b6c8106e288f1c9db4535b85bb7ff04a52d4fa8507be27ed5903b80a14782":
+        "pipavlo82/crystal-receipt@13187b29 · docs/CHRONICLE_CHECKPOINT_CONTINUITY_V0.md · sha256",
+    "63f1ad56b6a8a5099a12afbacd511c1271f50b1af6ef674a12b7aeb28850ad85":
+        "pipavlo82/ERCs@7a9e63a80bce04db53c6550103c1d41eca35f3d1 · ERCS/erc-8404.md · sha256",
+    "97799403d8eb96c046930396c39e0f1c3e76d6c35fd0435937446ce844bd4dae":
+        "pipavlo82/recomputable-verification-receipts@9dd36e882dd372f264b77b179130948aa5adcbde · "
+        "conformance/rvr-v0/rvr.schema.json · sha256",
+    "81077ddbf50624bc70941cf53a4f542604e926a653d7fcb3a36310ff5430b973":
+        "pipavlo82/recomputable-verification-receipts@9dd36e882dd372f264b77b179130948aa5adcbde · "
+        "docs/spec/RECOMPUTABLE_VERIFICATION_RECEIPTS_V0.md · sha256",
+    "51f79442e96339ca45e9e6cc0c8232833efbee20e7480df00987dbc97da72948":
+        "pipavlo82/recomputable-verification-receipts@9dd36e882dd372f264b77b179130948aa5adcbde · "
+        "native profile digest of rvr-generic-sha256-equals-v0 (computed by that repo's tooling)",
 }
 
 
@@ -243,11 +275,20 @@ def collect():
     found = {}
     for f in tracked("*.md"):
         text = f.read_text(encoding="utf-8", errors="replace")
-        for pattern, kind in ((HASH, "hash"), (ADDRESS, "address")):
+        for pattern, kind in ((HASH, "hash"), (ADDRESS, "address"), (BARE, "digest")):
             for raw in pattern.findall(text):
                 rec = found.setdefault(raw.lower(), {"kind": kind, "files": set()})
                 rec["files"].add(str(f.relative_to(ROOT)))
     return found
+
+
+def file_digests(paths):
+    """-> {sha256 hex: [paths]} over the given files, recomputed from their bytes now."""
+    out = {}
+    for p in paths:
+        if p.is_file():
+            out.setdefault(hashlib.sha256(p.read_bytes()).hexdigest(), []).append(str(p.relative_to(ROOT)) if ROOT in p.parents else str(p))
+    return out
 
 
 fails = []
@@ -347,6 +388,21 @@ with tempfile.TemporaryDirectory(prefix="pinned-control-") as _t:
     if not (pinned_in(_CMP, _texts) and pinned_in(_NOTE, _texts)):
         fails.append("control: membership no longer matches both hashes, so the substitution control proves nothing new")
 
+# ---- FILE-digest controls (zexoverz, #81 review): a quoted file digest goes stale when the file changes ----
+with tempfile.TemporaryDirectory(prefix="file-digest-control-") as _t:
+    _f = Path(_t) / "vectors.json"
+    _f.write_text('{"vectors": []}\n', encoding="utf-8")
+    _quoted = hashlib.sha256(_f.read_bytes()).hexdigest()
+    if _quoted not in file_digests([_f]):
+        fails.append("control: a file's own sha256 was not found among file digests (the FILE account cannot hold)")
+    _f.write_text('{"vectors": []}\n\n', encoding="utf-8")       # one added newline, as in the review
+    if _quoted in file_digests([_f]):
+        fails.append("control: a digest quoted before a one-newline edit still counted as the file's digest")
+_md = "x `--vectors-sha256 " + "ab" * 32 + "` y 0x" + "cd" * 32 + " z " + "ef" * 64 + " w"
+_bare = BARE.findall(_md)
+if _bare != ["ab" * 32]:
+    fails.append(f"control: BARE should read exactly the standalone digest (not the 0x hash's tail, not a 128-hex blob): {_bare}")
+
 found = collect()
 if not found:
     fails.append("no identifiers found in any tracked .md -- the sweep is broken, and a sweep that "
@@ -356,9 +412,29 @@ derived = {h.lower() for h in conventions.CONVENTION_HASH.values()}
 if not derived:
     fails.append("mcp/conventions.py derived no convention hashes; the DERIVED account cannot hold")
 
-accounted = {"DERIVED": [], "PINNED": [], "OUTSIDE_CI": [], "ONCHAIN": []}
+accounted = {"DERIVED": [], "PINNED": [], "OUTSIDE_CI": [], "ONCHAIN": [], "FILE": [], "EXTERNAL": []}
+TRACKED_DIGESTS = file_digests(tracked("*")) if any(r["kind"] == "digest" for r in found.values()) else {}
 for ident, rec in sorted(found.items()):
     where = ", ".join(sorted(rec["files"]))
+    if rec["kind"] == "digest":
+        h = "0x" + ident
+        if h in derived or h in ONCHAIN or h in OUTSIDE_CI:
+            ident, rec = h, {**rec, "kind": "hash"}          # the same 32-byte value, quoted bare
+        elif ident in TRACKED_DIGESTS:
+            accounted["FILE"].append((ident, "sha256 of " + ", ".join(TRACKED_DIGESTS[ident]), where))
+            continue
+        elif ident in EXTERNAL:
+            accounted["EXTERNAL"].append((ident, EXTERNAL[ident], where))
+            continue
+        elif pinned_in_a_corpus(h):
+            ident, rec = h, {**rec, "kind": "hash"}          # try PINNED below, through the substitution control
+        else:
+            fails.append(
+                f"{ident} (bare digest) is quoted in {where} and is in NO account: it is not the sha256 of any "
+                "file tracked here today, not a derived/pinned/declared 32-byte hash, and not declared EXTERNAL. "
+                "If it is a digest of a file in this repo, that file has changed since: update the quoted digest. "
+                "If it names an artifact elsewhere, declare it in EXTERNAL with where to recompute it.")
+            continue
     if rec["kind"] == "hash" and ident in derived:
         # Recomputed from the descriptor, not read back from the doc that quotes it.
         resolved = conventions.resolve(ident) or conventions.resolve(
@@ -414,11 +490,12 @@ if fails:
 
 print(f"OK — {len(found)} documented identifiers, all accounted for "
       f"({len(accounted['DERIVED'])} derived, {len(accounted['PINNED'])} pinned, "
-      f"{len(accounted['OUTSIDE_CI'])} declared outside CI, {len(accounted['ONCHAIN'])} declared on-chain)")
+      f"{len(accounted['OUTSIDE_CI'])} declared outside CI, {len(accounted['ONCHAIN'])} declared on-chain, "
+      f"{len(accounted['FILE'])} file digests, {len(accounted['EXTERNAL'])} declared external)")
 print(f"  pinned means: in one of {len(ENFORCED)} vectors files a running suite declares AND replacing that exact hex "
       "token makes the declaring check refute (digest re-pinned, DRIFT not counted). It shows the check is sensitive "
       "to the value, not which field or comparison reacted. Controls passed"
       + (f" (real control: 0x{_real[:12]}..., only in unenforced files)" if _real else " (no real control available; synthetic only)"))
-for account in ("DERIVED", "PINNED", "OUTSIDE_CI", "ONCHAIN"):
+for account in ("DERIVED", "PINNED", "OUTSIDE_CI", "ONCHAIN", "FILE", "EXTERNAL"):
     for ident, detail, where in accounted[account]:
         print(f"  {account:8} {ident[:18]}…  {detail}")
