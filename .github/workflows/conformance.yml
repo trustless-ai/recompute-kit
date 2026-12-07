@@ -152,8 +152,20 @@ jobs:
       # image and CI test different toolchains; fail here instead (pipavlo82, #89 review).
       - name: Dockerfile and CI pin the same Foundry release
         run: |
-          # The version: line of the foundry-toolchain step itself, not the first version: line in the file.
-          ci="$(awk '/foundry-rs\/foundry-toolchain@/ {f=1; next} f && /^ *version:/ {sub(/^ *version: */, ""); sub(/[ #].*/, ""); print; exit}' .github/workflows/conformance.yml)"
+          # Reads only foundry-toolchain's own with.version: a direct key of that step's with: mapping, by
+          # indentation, stopping at the next step. A missing, misplaced or deeper-nested version: prints nothing,
+          # so the test -n below fails. Flow style or YAML anchors also read as missing (fails closed).
+          # Guard by babyblueviper1, after pipavlo82's counterexamples to the first-version:-below-uses: reading (#89).
+          ci="$(awk '
+            function ind(s){ match(s, /^ */); return RLENGTH }
+            /^ *(- )?uses: *foundry-rs\/foundry-toolchain@/ { s = ind($0); if ($0 ~ /^ *- /) s += 2; f = 1; w = 0; next }
+            f && NF && ind($0) < s { exit }
+            f && ind($0) == s && /^ *- / { exit }
+            f && ind($0) == s && /^ *with: *$/ { w = 1; wi = -1; next }
+            f && ind($0) == s { w = 0; next }
+            f && w && wi < 0 && NF { wi = ind($0) }
+            f && w && ind($0) == wi && /^ *version:/ { sub(/^ *version: */, ""); sub(/[ #].*/, ""); print; exit }
+          ' .github/workflows/conformance.yml)"
           img="$(sed -n 's/^ARG FOUNDRY_VERSION=//p' Dockerfile)"
           echo "CI: $ci  image: $img"
           test -n "$ci" && test "$ci" = "$img"
