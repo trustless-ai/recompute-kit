@@ -148,6 +148,14 @@ jobs:
         run: |
           forge --version
           python3 tools/test_recompute_sp1_proof.py
+      # The container image pins the same forge release (Dockerfile ARG FOUNDRY_VERSION). If the two drift, the
+      # image and CI test different toolchains; fail here instead (pipavlo82, #89 review).
+      - name: Dockerfile and CI pin the same Foundry release
+        run: |
+          ci="$(sed -n 's/^ *version: *\(v[0-9][0-9.]*\).*/\1/p' .github/workflows/conformance.yml | head -1)"
+          img="$(sed -n 's/^ARG FOUNDRY_VERSION=//p' Dockerfile)"
+          echo "CI: $ci  image: $img"
+          test -n "$ci" && test "$ci" = "$img"
       # recompute-sp1-proof's classification without forge: a stand-in forge reports each outcome, and only a
       # genuine verifier rejection may read as VERIFIED-BAD; a failed setup, a starved or unknown revert and
       # unreadable output are UNVERIFIABLE (pipavlo82, PR #93). Also the FPV1 decoder and the selftest tampers.

@@ -17,9 +17,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Foundry (forge) — the recompute_repo verb's default test runner.
 # Installed under /opt (world-readable) so the non-root runtime user can reach it.
+# Pinned to the same release CI pins (.github/workflows/conformance.yml, foundry-toolchain `version:`), so the
+# image and CI run the same forge; CI checks the two pins agree. Bare `foundryup` installs the latest release,
+# which drifted to 1.10.1 while CI ran 1.5.1 (pipavlo82, #89 review, 2026-12-07). The build fails if the
+# installed forge is not the pinned version.
+ARG FOUNDRY_VERSION=v1.5.1
 ENV FOUNDRY_DIR=/opt/foundry
 RUN curl -L https://foundry.paradigm.xyz | bash \
-    && /opt/foundry/bin/foundryup
+    && /opt/foundry/bin/foundryup --install "${FOUNDRY_VERSION}" \
+    && /opt/foundry/bin/forge --version | grep -F "${FOUNDRY_VERSION#v}"
 ENV PATH="/opt/foundry/bin:${PATH}"
 
 # Bun — runtime for stdio conformance adapters (e.g. the chronicle continuity gate).
