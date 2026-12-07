@@ -238,13 +238,13 @@ def substitution_refutes(identifier, root, vec_rel, suite, repin=True):
         new = _token(bare).sub(lambda mt: mt.group(0).translate(_SHIFT), text)
         if new == text:
             return False, f"{vec_rel} does not carry the hash as a whole token"
-        vf.write_text(new, encoding="utf-8")
+        vf.write_text(new, encoding="utf-8", newline="\n")
         if repin:
             digest = hashlib.sha256(vf.read_bytes()).hexdigest()
             for v in [manifest.get("vectors")] + [c.get("vectors") for c in (manifest.get("checks") or []) if isinstance(c, dict)]:
                 if isinstance(v, dict) and isinstance(v.get("path"), str) and (d / v["path"]).resolve() == vf and v.get("sha256"):
                     v["sha256"] = digest
-            (d / "suite.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            (d / "suite.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
         after = {label: rc._run_one(d, m, label) for label, m in units_reading_file()}
         refuted = [l for l in passing if l in after and not after[l].ok and after[l].kind == "SUITE"]
@@ -328,18 +328,18 @@ def _control_suite(root, name, implementation_output):
     d = root / "conformance" / name
     d.mkdir(parents=True)
     vec = json.dumps({"vectors": [{"expected_hash": _CMP, "unused_note": _NOTE}]}, indent=2) + "\n"
-    (d / "vectors.json").write_text(vec, encoding="utf-8")
+    (d / "vectors.json").write_text(vec, encoding="utf-8", newline="\n")
     (d / "check.py").write_text(
         "import json, sys\n"
         f"IMPLEMENTATION_OUTPUT = {implementation_output!r}\n"
         "v = json.load(open('vectors.json'))['vectors']\n"
         "bad = [x for x in v if x['expected_hash'] != IMPLEMENTATION_OUTPUT]\n"
-        "print('FAIL' if bad else 'OK'); sys.exit(1 if bad else 0)\n", encoding="utf-8")
+        "print('FAIL' if bad else 'OK'); sys.exit(1 if bad else 0)\n", encoding="utf-8", newline="\n")
     (d / "suite.json").write_text(json.dumps({
         "profile": name.replace("-", "_"),
         "vectors": {"path": "vectors.json", "sha256": hashlib.sha256(vec.encode()).hexdigest()},
         "adapter": {"kind": "stdio", "cmd": "python3 check.py", "contract": "self_grading"},
-        "runtime": {"commands": ["python3"]}}, indent=2) + "\n", encoding="utf-8")
+        "runtime": {"commands": ["python3"]}}, indent=2) + "\n", encoding="utf-8", newline="\n")
     return d / "vectors.json"
 
 
@@ -364,18 +364,18 @@ with tempfile.TemporaryDirectory(prefix="pinned-control-") as _t:
     _pd.mkdir(parents=True)
     _long = _NOTE + "ab" * 32
     _pvec = json.dumps({"vectors": [{"expected_sig": _long, "unused_note": _NOTE}]}, indent=2) + "\n"
-    (_pd / "vectors.json").write_text(_pvec, encoding="utf-8")
+    (_pd / "vectors.json").write_text(_pvec, encoding="utf-8", newline="\n")
     (_pd / "check.py").write_text(
         "import json, sys\n"
         f"IMPLEMENTATION_OUTPUT = {_long!r}\n"
         "v = json.load(open('vectors.json'))['vectors']\n"
         "bad = [x for x in v if x['expected_sig'] != IMPLEMENTATION_OUTPUT]\n"
-        "print('FAIL' if bad else 'OK'); sys.exit(1 if bad else 0)\n", encoding="utf-8")
+        "print('FAIL' if bad else 'OK'); sys.exit(1 if bad else 0)\n", encoding="utf-8", newline="\n")
     (_pd / "suite.json").write_text(json.dumps({
         "profile": "pinned_control_prefix.v0",
         "vectors": {"path": "vectors.json", "sha256": hashlib.sha256(_pvec.encode()).hexdigest()},
         "adapter": {"kind": "stdio", "cmd": "python3 check.py", "contract": "self_grading"},
-        "runtime": {"commands": ["python3"]}}, indent=2) + "\n", encoding="utf-8")
+        "runtime": {"commands": ["python3"]}}, indent=2) + "\n", encoding="utf-8", newline="\n")
     _ok, _why = pinned_by_substitution(_NOTE, _root, {_pd / "vectors.json": "pinned-control-prefix-v0"})
     if _ok:
         fails.append(f"control: a note hash that is only the prefix of a longer compared value was counted as pinned: {_why}")
@@ -391,11 +391,11 @@ with tempfile.TemporaryDirectory(prefix="pinned-control-") as _t:
 # ---- FILE-digest controls (zexoverz, #81 review): a quoted file digest goes stale when the file changes ----
 with tempfile.TemporaryDirectory(prefix="file-digest-control-") as _t:
     _f = Path(_t) / "vectors.json"
-    _f.write_text('{"vectors": []}\n', encoding="utf-8")
+    _f.write_text('{"vectors": []}\n', encoding="utf-8", newline="\n")
     _quoted = hashlib.sha256(_f.read_bytes()).hexdigest()
     if _quoted not in file_digests([_f]):
         fails.append("control: a file's own sha256 was not found among file digests (the FILE account cannot hold)")
-    _f.write_text('{"vectors": []}\n\n', encoding="utf-8")       # one added newline, as in the review
+    _f.write_text('{"vectors": []}\n\n', encoding="utf-8", newline="\n")       # one added newline, as in the review
     if _quoted in file_digests([_f]):
         fails.append("control: a digest quoted before a one-newline edit still counted as the file's digest")
 _md = "x `--vectors-sha256 " + "ab" * 32 + "` y 0x" + "cd" * 32 + " z " + "ef" * 64 + " w"
