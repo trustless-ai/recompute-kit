@@ -154,8 +154,10 @@ jobs:
         run: |
           # Reads only foundry-toolchain's own with.version: a direct key of that step's with: mapping, by
           # indentation, stopping at the next step. A missing, misplaced or deeper-nested version: prints nothing,
-          # so the test -n below fails. Flow style or YAML anchors also read as missing (fails closed).
+          # so the format check below fails. Flow style or YAML anchors also read as missing (fails closed).
           # Guard by babyblueviper1, after pipavlo82's counterexamples to the first-version:-below-uses: reading (#89).
+          # Only a YAML comment (whitespace, then #) is stripped, so "v1.5.1 extra" or "v1.5.1#extra" is compared
+          # whole and fails (pipavlo82). Both pins must also be a plain vX.Y.Z; a quoted pin fails closed.
           ci="$(awk '
             function ind(s){ match(s, /^ */); return RLENGTH }
             /^ *(- )?uses: *foundry-rs\/foundry-toolchain@/ { s = ind($0); if ($0 ~ /^ *- /) s += 2; f = 1; w = 0; next }
@@ -164,11 +166,13 @@ jobs:
             f && ind($0) == s && /^ *with: *$/ { w = 1; wi = -1; next }
             f && ind($0) == s { w = 0; next }
             f && w && wi < 0 && NF { wi = ind($0) }
-            f && w && ind($0) == wi && /^ *version:/ { sub(/^ *version: */, ""); sub(/[ #].*/, ""); print; exit }
+            f && w && ind($0) == wi && /^ *version:/ { sub(/^ *version: */, ""); sub(/[ \t]+#.*$/, ""); sub(/[ \t]+$/, ""); print; exit }
           ' .github/workflows/conformance.yml)"
           img="$(sed -n 's/^ARG FOUNDRY_VERSION=//p' Dockerfile)"
           echo "CI: $ci  image: $img"
-          test -n "$ci" && test "$ci" = "$img"
+          printf '%s\n' "$ci" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'
+          printf '%s\n' "$img" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'
+          test "$ci" = "$img"
       # recompute-sp1-proof's classification without forge: a stand-in forge reports each outcome, and only a
       # genuine verifier rejection may read as VERIFIED-BAD; a failed setup, a starved or unknown revert and
       # unreadable output are UNVERIFIABLE (pipavlo82, PR #93). Also the FPV1 decoder and the selftest tampers.
