@@ -226,6 +226,21 @@
         "file outside --dir": "file_outside_dir"
       },
       "note": "CONFINEMENT control. A mutation `file` that resolves outside --dir (here ../load-bearing/mod.py) is never run: otherwise the observation control could write NULs over a real file outside the workspace copy. (zexoverz, #99 review, 2026-12-06.)"
+    },
+    {
+      "name": "absolute-in-dir",
+      "fixture": "fixtures/absolute-in-dir",
+      "class": "guard",
+      "absolute_file_in_dir": true,
+      "expected_exit": 2,
+      "expected_verdict": "UNVERIFIABLE",
+      "expected_mutations": {
+        "absolute file inside --dir": "UNVERIFIABLE"
+      },
+      "expected_reasons": {
+        "absolute file inside --dir": "file_outside_dir"
+      },
+      "note": "ABSOLUTE-PATH control. The mutation names its file by an absolute path that points INSIDE --dir ({DIR} is filled in by check.py on a temp copy of the fixture). It passes a realpath/commonpath check, but the workspace copy is reached as os.path.join(w, rel), which drops w for an absolute rel, so the observation control would NUL the real file. Any absolute file is refused, reason file_outside_dir. At 43603d4 the tool accepts it, NULs the file at that absolute path (here the temp copy, never the repository) and grades the mutant not_observed. (zexoverz, #99 re-review, 2026-12-07.)"
     }
   ]
 }

@@ -49,7 +49,8 @@ would be exempt by construction. A sweep should land an enforcement, not a list.
 **Confinement.** A mutation's `file` MUST resolve inside `--dir`. One that resolves outside it (an
 absolute path, or one climbing out with `../`) is UNVERIFIABLE with reason `file_outside_dir` and
 is never run, so neither the observation control nor the mutant can write outside the workspace
-copy. Vector `outside-dir`; its guard is a `probe`, because with confinement removed the tool
+copy. Any absolute path is refused, even one that points inside `--dir`: the workspace copy is
+reached by joining `file` onto it, which an absolute path bypasses (vector `absolute-in-dir`, a `guard`). Vector `outside-dir`; its guard is a `probe`, because with confinement removed the tool
 cannot run that vector at all (NORUN), which is not a determinate refutation.
 
 ## The kill relation — CRASH is not a KILL

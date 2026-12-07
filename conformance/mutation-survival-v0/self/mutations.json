@@ -184,5 +184,13 @@
     "class": "probe",
     "label": "confinement to --dir removed",
     "note": "Without confinement the outside-dir vector cannot run at all (the tool writes into a path outside its workspace copy and stops), so check.py reports NORUN, not a determinate FAIL. Declared a probe: a named survivor, not counted as covered."
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if not isinstance(rel, str) or os.path.isabs(rel):\n            return False\n",
+    "replace": "",
+    "class": "guard",
+    "label": "absolute file accepted when it points inside --dir",
+    "kill_witness": "FAIL absolute-in-dir"
   }
 ]

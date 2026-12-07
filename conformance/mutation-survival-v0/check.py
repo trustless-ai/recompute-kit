@@ -60,8 +60,19 @@ def source_ref(d):
         return None, None
     st = subprocess.run(["git", "-C", d, "status", "--porcelain", "--", "."], capture_output=True, text=True)
     return head.stdout.strip(), bool(st.stdout.strip())
+_tmp_fixtures = []
 for v in spec["vectors"]:
     d = os.path.join(here, v["fixture"])
+    if v.get("absolute_file_in_dir"):
+        # The mutation names its file by ABSOLUTE path inside --dir, which no static fixture can
+        # spell. Run on a temp copy with "{DIR}" filled in, so a tool that wrongly accepts the path
+        # writes into the copy, never into this repository. (zexoverz, #99 re-review, 2026-12-07.)
+        t = tempfile.mkdtemp(); _tmp_fixtures.append(t)
+        c = os.path.join(t, "fixture"); shutil.copytree(d, c)
+        mp = os.path.join(c, "mutations.json")
+        filled = open(mp).read().replace("{DIR}", os.path.realpath(c))
+        open(mp, "w").write(filled)
+        d = c
     # per-vector override: the execution-freshness vector has to run under a test command that
     # does NOT hide staleness, which is the opposite of what the others want.
     tc = v.get("test_cmd", spec["test_cmd"])
@@ -146,6 +157,8 @@ for v in spec["vectors"]:
     else:
         shown = ", ".join(f"{k}={vv}" for k, vv in sorted(got.items())) or "no mutants"
         print(f"OK   {v['name']:18} exit {rc}, {got_verdict}, {shown}")
+for t in _tmp_fixtures:
+    shutil.rmtree(t, ignore_errors=True)
 print("mutation-survival-v0: " + ("NON-CONFORMANT" if fail else
                                   "UNVERIFIABLE (a vector could not run)" if norun else "CONFORMANT"))
 sys.exit(1 if fail else (2 if norun else 0))

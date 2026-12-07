@@ -208,9 +208,13 @@ def main():
     # CONFINEMENT. A mutation's `file` names a file INSIDE --dir. An absolute path or a `../` path
     # would let the observation control below write NULs over a real file outside the workspace copy,
     # which the comment above says cannot happen. Such a mutant is UNVERIFIABLE, never run.
-    # (zexoverz, #99 review, 2026-12-06.)
+    # (zexoverz, #99 review, 2026-12-06.) Any ABSOLUTE `file` is refused, even one that points inside
+    # --dir: the workspace copy is reached as os.path.join(w, rel), which drops w for an absolute rel,
+    # so the observation control would NUL the real file. (zexoverz, #99 re-review, 2026-12-07.)
     root_real = os.path.realpath(a.dir)
     def _inside(rel):
+        if not isinstance(rel, str) or os.path.isabs(rel):
+            return False
         p = os.path.realpath(os.path.join(a.dir, rel))
         return os.path.commonpath([root_real, p]) == root_real and p != root_real
 
