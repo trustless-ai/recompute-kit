@@ -152,7 +152,8 @@ jobs:
       # image and CI test different toolchains; fail here instead (pipavlo82, #89 review).
       - name: Dockerfile and CI pin the same Foundry release
         run: |
-          ci="$(sed -n 's/^ *version: *\(v[0-9][0-9.]*\).*/\1/p' .github/workflows/conformance.yml | head -1)"
+          # The version: line of the foundry-toolchain step itself, not the first version: line in the file.
+          ci="$(awk '/foundry-rs\/foundry-toolchain@/ {f=1; next} f && /^ *version:/ {sub(/^ *version: */, ""); sub(/[ #].*/, ""); print; exit}' .github/workflows/conformance.yml)"
           img="$(sed -n 's/^ARG FOUNDRY_VERSION=//p' Dockerfile)"
           echo "CI: $ci  image: $img"
           test -n "$ci" && test "$ci" = "$img"
