@@ -7,8 +7,11 @@ frozen core, unmodified:
 python3 ../captured-admission-v0/admission_check.py vectors.json   →  15/15
 ```
 
-Core checker `sha256 7a2369ae889419318629a33e16a9f683939cfcf787478d4e38284ef9ec23f471`
-— the freeze at `a724afc`. Unchanged by this profile, verifiable on the bytes.
+Core checker `sha256 d5880500607934ce15b2e9fc751e4657aaff9847f70fac36f66443a2c957e79f`, the
+digest `suite.json` pins as `checker.sha256`. This profile does not change it, which you can check
+on the bytes. (The digest quoted here earlier was the core's freeze at `a724afc`; the core checker
+has changed since, in `f3fa0fb` and `cd351e1`, and the pin moved with it while this line did not.
+`tools/test_documented_identifiers.py` now catches that drift.)
 
 ## What was under test
 
