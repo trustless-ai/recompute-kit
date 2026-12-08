@@ -65,6 +65,9 @@ CHECKS = {
 # Self-grading checks that must refuse an empty corpus but report no "N/N" summary, so there is no
 # count to compare. A weaker obligation, declared separately rather than left implicit.
 REDS_ON_EMPTY = {
+    # Refuses an empty `vectors` list with "UNVERIFIABLE: ZERO_CASES" / exit 2 and prints one OK/FAIL
+    # line per vector, but no "N/N" summary, so there is no count to compare. (Arrived with #17/#70.)
+    "mutation-survival-v0",
     "predicate-conformance-v0",
     "provenance-anchor-v0/origination-gate",
     "scan-subject-binding-v0/mutation-coverage",

@@ -1,0 +1,10 @@
+[
+  {
+    "file": "unused.py",
+    "find": "",
+    "replace": "raise SystemExit('RECOMPUTE-KILL')\n",
+    "class": "guard",
+    "label": "empty find on an empty, never-imported file",
+    "kill_witness": "odd-rejected"
+  }
+]

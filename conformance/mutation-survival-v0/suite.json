@@ -1,0 +1,33 @@
+{
+  "profile": "mutation_survival.v0",
+  "vectors": {
+    "path": "mutation-survival-v0.vectors.json",
+    "sha256": "8998d94485d8b06185a618e344d0082ca6fa9b579a56a31015a0f64f1a1c7e7c"
+  },
+  "spec": {
+    "path": "mutation-survival-v0.spec.md",
+    "sha256": "daf2c2f1e6ff74cf900c4b84818642c26884772b08b03d6e5e9bdadffbd87664"
+  },
+  "checker": {
+    "path": "check.py",
+    "sha256": "c994a2ec59100de13ba1e4c4c5a48aaafbaeda90895646d3735c9616e16054f0"
+  },
+  "dependencies": [
+    {
+      "path": "../../bin/recompute-mutation-survival",
+      "sha256": "3d0ea7adba50db0cb387e4da2e4ce08058c1ff587c7dcde9af10ae0ec93e8b4b"
+    }
+  ],
+  "adapter": {
+    "kind": "stdio",
+    "cmd": "python3 check.py",
+    "contract": "self_grading"
+  },
+  "laneHint": "read-only",
+  "runtime": {
+    "commands": [
+      "git",
+      "python3"
+    ]
+  }
+}

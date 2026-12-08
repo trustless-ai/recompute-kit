@@ -1,0 +1,196 @@
+[
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        with Workspace(a.dir) as w:\n            open(os.path.join(w, m[\"file\"]), \"w\", encoding=\"utf-8\").write(\n                src.replace(m[\"find\"], m[\"replace\"], 1))\n            rc, out = run(a.test_cmd, w, nonce)   # the real tree is never written to, so no restore",
+    "replace": "        open(full, \"w\", encoding=\"utf-8\").write(src.replace(m[\"find\"], m[\"replace\"], 1))\n        try:\n            rc, out = run(a.test_cmd, a.dir, nonce)\n        finally:\n            open(full, \"w\", encoding=\"utf-8\").write(src)",
+    "class": "guard",
+    "label": "per-run isolation removed (mutate in place, restore)",
+    "kill_witness": "FAIL stale-bytecode",
+    "must": "execution freshness — the bytes written MUST be the bytes executed"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "    if not guards:",
+    "replace": "    if False:",
+    "class": "guard",
+    "label": "ZERO_MUTANTS guard disabled",
+    "kill_witness": "FAIL zero-mutants",
+    "must": "an inventory with no guard mutation MUST NOT be verified-good"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        elif token and attributed_kill(out, token):",
+    "replace": "        elif rc != 0:",
+    "class": "guard",
+    "label": "kill relation degraded to any non-zero exit",
+    "kill_witness": "FAIL crashing",
+    "must": "a mutant that died unobserved is CRASHED, never a KILL"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if rc == 0:",
+    "replace": "        if rc != 0:",
+    "class": "guard",
+    "label": "SURVIVED/KILLED branches swapped",
+    "kill_witness": "FAIL load-bearing",
+    "must": "a green suite under mutation means the mutant SURVIVED"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if hits != 1:",
+    "replace": "        if hits == 9:",
+    "class": "guard",
+    "label": "applied-exactly-once precondition disabled",
+    "kill_witness": "FAIL not-applied",
+    "must": "a mutation that did not apply exactly once MUST NOT be graded"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "    if base_rc != 0:",
+    "replace": "    if False:",
+    "class": "guard",
+    "label": "baseline-green precondition disabled",
+    "kill_witness": "FAIL red-baseline",
+    "must": "a red baseline cannot distinguish a kill from a pre-existing failure"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "    with Workspace(a.dir) as w:\n        base_rc, base_out = run(a.test_cmd, w, secrets.token_hex(16))",
+    "replace": "    base_rc, base_out = run(a.test_cmd, a.dir, secrets.token_hex(16))",
+    "class": "probe",
+    "label": "baseline isolation removed",
+    "kill_witness": "FAIL",
+    "must": "KNOWN GAP: baseline staleness needs cross-invocation state, which no single-run vector can set up"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "    guards = [m for m in muts if m.get(\"class\") == \"guard\"]",
+    "replace": "    guards = [m for m in muts if m.get(\"class\") != \"guard\"]",
+    "class": "guard",
+    "label": "guard-counting inverted (probes counted as guards)",
+    "kill_witness": "FAIL all-probe",
+    "must": "only a `guard` gates the verdict; counting probes restores the all-probe false pass"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        observed[rel] = rc_obs != 0",
+    "replace": "        observed[rel] = True",
+    "class": "guard",
+    "label": "observation control disabled (everything assumed observed)",
+    "kill_witness": "FAIL stale-copy",
+    "must": "a mutation result means nothing unless the suite reads the file"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "    verdict = \"verified-bad\" if guard_survived else (\"UNVERIFIABLE\" if unverifiable else \"verified-good\")",
+    "replace": "    verdict = \"UNVERIFIABLE\" if unverifiable else (\"verified-bad\" if guard_survived else \"verified-good\")",
+    "class": "guard",
+    "label": "verdict precedence reverted (absence outranks evidence)",
+    "kill_witness": "FAIL refutation-outranks",
+    "must": "a proven refutation outranks an UNVERIFIABLE elsewhere"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        elif token and attributed_kill(out, token):",
+    "replace": "        elif witness and witness in out:",
+    "class": "guard",
+    "label": "kill attribution removed (witness text alone kills)",
+    "kill_witness": "FAIL unrelated-exception",
+    "must": "a KILL MUST be attributed to the intended assertion in this mutant run, not to matching text"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "            open(wp, \"wb\").write(b\"\\x00\" * st.st_size)",
+    "replace": "            open(wp, \"wb\").write(b\"\\x00\" * (st.st_size + 1))",
+    "class": "guard",
+    "label": "observation payload changes the file size",
+    "kill_witness": "FAIL metadata-only",
+    "must": "the observation control MUST NOT be satisfiable by a metadata-only read"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "            os.utime(wp, ns=(st.st_atime_ns, st.st_mtime_ns))",
+    "replace": "            pass",
+    "class": "probe",
+    "label": "observation control keeps mtime",
+    "kill_witness": "FAIL metadata-only",
+    "must": "no vector stats mtime; declared probe so the gap is a named survivor, not counted as covered"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        elif token and attributed_kill(out, token):",
+    "replace": "        elif token and token in out:",
+    "class": "guard",
+    "label": "whole-line token match replaced by substring",
+    "kill_witness": "FAIL witness-prefix",
+    "must": "the kill token MUST be a whole output line; the token of a longer witness is not this witness's token"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "    return r.returncode, (r.stdout or \"\") + \"\\n\" + (r.stderr or \"\")",
+    "replace": "    return r.returncode, (r.stdout or \"\") + (r.stderr or \"\")",
+    "class": "guard",
+    "label": "stream separator removed",
+    "kill_witness": "FAIL split-stream",
+    "must": "stdout and stderr MUST NOT join into a token line neither stream printed"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if line == token or (line.endswith(token) and line[:-len(token)][-1:] in KILL_FRAME_SEPS):",
+    "replace": "        if line == token:",
+    "class": "guard",
+    "label": "runner-frame tail dropped (exact line only)",
+    "kill_witness": "FAIL unittest-message",
+    "must": "a token carried as the assertion message (the documented form) MUST count as a kill"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "                     sort_keys=True, separators=(\", \", \": \"), ensure_ascii=True)",
+    "replace": "                     sort_keys=True, separators=(\",\", \":\"), ensure_ascii=False)",
+    "class": "guard",
+    "label": "mutation_sha256 encoding changed",
+    "kill_witness": "FAIL load-bearing",
+    "must": "v0 mutation_sha256 MUST keep the encoding emitted rows already carry"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if witness and (\"\\n\" in witness or \"\\r\" in witness):",
+    "replace": "        if False:",
+    "class": "probe",
+    "label": "multi-line witness precondition removed",
+    "kill_witness": "FAIL",
+    "must": "no vector: whole-line matching already makes such a witness unmatchable (CRASHED); the precondition only names the cause"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "KILL_FRAME_SEPS = (\" \", \"\\t\")",
+    "replace": "KILL_FRAME_SEPS = (\" \", \"\\t\", \"-\")",
+    "class": "guard",
+    "label": "tail boundary loosened (glued token accepted)",
+    "kill_witness": "FAIL glued-prefix"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if not m.get(\"find\"):\n            results.append({**_lbl(m), \"verdict\": \"UNVERIFIABLE\", \"reason\": \"not_applied (empty find)\"})",
+    "replace": "        if False:\n            results.append({**_lbl(m), \"verdict\": \"UNVERIFIABLE\", \"reason\": \"not_applied (empty find)\"})",
+    "class": "guard",
+    "label": "empty find accepted as applied",
+    "kill_witness": "FAIL empty-find"
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        return os.path.commonpath([root_real, p]) == root_real and p != root_real",
+    "replace": "        return True",
+    "class": "probe",
+    "label": "confinement to --dir removed",
+    "note": "Without confinement the outside-dir vector cannot run at all (the tool writes into a path outside its workspace copy and stops), so check.py reports NORUN, not a determinate FAIL. Declared a probe: a named survivor, not counted as covered."
+  },
+  {
+    "file": "bin/recompute-mutation-survival",
+    "find": "        if not isinstance(rel, str) or os.path.isabs(rel):\n            return False\n",
+    "replace": "",
+    "class": "guard",
+    "label": "absolute file accepted when it points inside --dir",
+    "kill_witness": "FAIL absolute-in-dir"
+  }
+]

@@ -1,0 +1,10 @@
+[
+  {
+    "file": "{DIR}/mod.py",
+    "find": "n % 2 == 0",
+    "replace": "n % 2 >= 0",
+    "class": "guard",
+    "label": "absolute file inside --dir",
+    "kill_witness": "odd-rejected"
+  }
+]

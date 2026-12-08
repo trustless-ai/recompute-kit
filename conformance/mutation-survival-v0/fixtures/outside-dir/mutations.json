@@ -1,0 +1,10 @@
+[
+  {
+    "file": "../load-bearing/mod.py",
+    "find": "n % 2 == 0",
+    "replace": "n % 2 >= 0",
+    "class": "guard",
+    "label": "file outside --dir",
+    "kill_witness": "odd-rejected"
+  }
+]
