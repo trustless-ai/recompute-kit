@@ -111,7 +111,7 @@ the primitives. `recompute-step list` prints the catalog.
 | domain | recipes |
 |---|---|
 | input provenance (ERC-8299 / WYRIWE) | `wyriwe/raw` · `wyriwe/pipeline` |
-| identity & dispatch (ERC-8004 / ERC-8301) | `8004/agent-id` · `8301/task-hash` · `ens/namehash` · `name/keccak-binding` |
+| identity & dispatch (ERC-8004 / ERC-8301) | `8004/agent-id` · `8301/task-hash` · `8301/reply-hash` · `8301/reply-digest` · `8301/operation-key` · `ens/namehash` · `name/keccak-binding` |
 | verify & precedence (ERC-8274 / ERC-8263 / EAS) | `8274/verify` · `8263/precedence` · `eas/precedence` |
 | eligibility & reputation (ReceiptOS / ERC-8275) | `receiptos/receipt-hash` · `receiptos/ruleset-version` · `receiptos/canonicalize` · `8275/reputation` |
 | observation-completeness (scope-contestation) | `scope/binding` · `scope/value-fidelity` · `scope/value-fidelity-onchain` · `scope/contest-verify` · `scope/suite` |

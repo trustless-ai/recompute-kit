@@ -35,6 +35,9 @@ Pure recomputes — the bytes every SDK must reproduce identically:
 | `wyriwe-pipeline` | wyriwe/pipeline | `keccak256(utf8(cid) ‖ raw_input_hash)` |
 | `scope-binding` | scope/binding | `keccak256(abi.encode(root, N))` (Guarantee 4) |
 | `8301-task-hash` | 8301/task-hash | `keccak256(abi.encode(…7 fields…))` |
+| `8301-reply-hash` | 8301/reply-hash | `keccak256(abi.encode(…6 fields…))` |
+| `8301-reply-digest` | 8301/reply-digest | `keccak256(abi.encode(outputHash, replier, keccak(prevTaskHashes), runId))`; a timestamp-only retry shares it |
+| `8301-operation-key` | 8301/operation-key | `keccak256(abi.encode(runId, replier, operationId))` |
 | `8275-reputation` | 8275/reputation | historical `ROUND_HALF_UP(wins/(wins+losses), 4dp)` |
 | `erc8275-win-rate-bps.v0` | 8275/reputation-bps | integer `round_half_up(wins·10000/(wins+losses))`; each vector pins `governing_convention_hash` |
 | `receiptos-c14n-v0` | receiptos/canonicalize | `0x·sha256(C(strip_anchor(E)))` — profile receiptos-c14n-v0 (JCS + anchor-strip), RAILS/ReceiptOS §2.8; the π case exercises literal-UTF-8 |
