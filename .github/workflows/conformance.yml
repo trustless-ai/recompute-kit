@@ -211,6 +211,47 @@ jobs:
       - name: recompute-sp1-proof — classification, FPV1 decoder, selftest tampers (no forge needed)
         run: python3 tools/test_recompute_sp1_proof_decode.py
 
+      # bin/conformance reproduces conformance/agent-flow.vectors.json (65 vectors: ACE, scope, 8275, MCP,
+      # 8312, ENS, 8263, 8301 and more). It is not a suite directory, so run_conformance.py never
+      # reads it, and before this step nothing in CI ran it: the only link was the sha256 pin in
+      # permission-consumption-boundary-v0, which proves the file did not change, not that its vectors
+      # reproduce. It calls `cast`, so it sits after the Foundry toolchain. The node recipes it skips are
+      # outside this step.
+      - name: agent-flow vectors — bin/conformance must reproduce every vector
+        run: |
+          cast --version
+          python3 bin/conformance
+
+      # The control for the step above, on a copy so the tree is untouched: change one expected value and
+      # the run must exit 1 naming that vector. Otherwise a cast that prints nothing, or a runner that
+      # stopped comparing, would leave the step above green.
+      - name: Negative control — a refuted agent-flow vector must take bin/conformance red
+        run: |
+          set -u
+          T=$(mktemp -d)
+          cp -r bin "$T/bin"; mkdir "$T/conformance"
+          cp conformance/agent-flow.vectors.json "$T/conformance/"
+          python3 - "$T/conformance/agent-flow.vectors.json" <<'PY'
+          import json, sys
+          p = sys.argv[1]; d = json.load(open(p))
+          v = next(v for v in d["vectors"] if v["id"] == "8301-task-hash")
+          e = v["expected"]; v["expected"] = e[:-1] + ("0" if e[-1] != "0" else "1")
+          json.dump(d, open(p, "w"), indent=2)
+          PY
+          set +e
+          python3 "$T/bin/conformance" > /tmp/af-neg.out 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -ne 1 ]; then
+            echo "::error::a refuted agent-flow vector must exit 1, got $rc"
+            cat /tmp/af-neg.out; exit 1
+          fi
+          if ! grep -q "^✗ 8301-task-hash" /tmp/af-neg.out; then
+            echo "::error::bin/conformance went red, but not on the vector that was changed"
+            cat /tmp/af-neg.out; exit 1
+          fi
+          echo "negative control refuted correctly (exit 1 on 8301-task-hash)"
+
       # 8263/precedence: a digest the .ots proof does not commit to is VERIFIED-BAD (exit 1), not
       # UNVERIFIABLE. Uses a fake OTS client, so no network; the pending case is the control that the
       # fix did not turn every unanchored proof into a refutation.
