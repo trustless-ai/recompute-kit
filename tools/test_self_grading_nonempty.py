@@ -60,6 +60,7 @@ CHECKS = {
     "verdict-profile-binding-v0/binding",
     "verdict-profile-binding-v0/binding-reference-ts",
     "encode-json-utf8-lf-v0",
+    "lean-replay-record-v0",
 }
 
 # Self-grading checks that must refuse an empty corpus but report no "N/N" summary, so there is no
