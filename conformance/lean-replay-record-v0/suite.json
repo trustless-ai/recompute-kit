@@ -1,0 +1,46 @@
+{
+  "profile": "lean-replay-record.v0",
+  "contract_id": "lean-replay-record.v0",
+  "spec": {
+    "path": "lean-replay-record-v0.spec.md",
+    "sha256": "eb1ec46af34320a6b0404dafa6eb9631428c84b578c41123c5f004a169107952"
+  },
+  "vectors": {
+    "path": "lean-replay-record-v0.vectors.json",
+    "sha256": "5ad4cb35efb127813e50700d29b3c2bb8611249ada90c0651239b262d1603e51"
+  },
+  "adapter": {
+    "kind": "stdio",
+    "cmd": "python3 gate.py --grade",
+    "contract": "self_grading"
+  },
+  "implementations": [
+    {
+      "language": "python",
+      "path": "checker.py",
+      "sha256": "7089bb8eed0ac839ba55f3c49c4f3141c7cb61ffcf59bc033069cbc8443de96d"
+    },
+    {
+      "language": "python",
+      "path": "gate.py",
+      "sha256": "b724eb509514f828d307f80c78877178aa3f156541eeb8e257b40dd858b837db",
+      "role": "gate"
+    }
+  ],
+  "depends_on": [
+    "encode-json-utf8-lf-v0"
+  ],
+  "required_checks": [
+    "all_vectors",
+    "record_id_exact",
+    "rejection_reason_exact",
+    "negative_controls"
+  ],
+  "negative_controls": [
+    "skip_verdict_check",
+    "skip_count_check",
+    "skip_hex_check",
+    "codepoint_sort"
+  ],
+  "laneHint": "recomputable"
+}
