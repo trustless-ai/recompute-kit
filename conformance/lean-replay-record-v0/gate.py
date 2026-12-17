@@ -2,14 +2,16 @@
 """Gate for lean-replay-record.v0.
 
 `gate.py --grade`: the checker must reproduce every vector (status, reason and record id), and each negative control
-(a checker with one rule disabled) must fail at least one vector. Exit 0 only when both hold; 1 on any mismatch or
-ungradeable case; 2 (UNVERIFIABLE: ZERO_CASES) when the corpus admits no vector.
+(a checker with one rule disabled) must fail at least one gradeable vector. Grading bookkeeping is the kit's shared
+`conformance/_self_grading.py`: a missing or malformed expectation is ungradable (exit 2), a real mismatch is refuted
+(exit 1) and takes precedence, and an empty corpus is UNVERIFIABLE: ZERO_CASES (exit 2).
 """
 from __future__ import annotations
 
 import importlib.util
 import json
 import pathlib
+import runpy
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -17,7 +19,9 @@ sp = importlib.util.spec_from_file_location("lrr_checker", HERE / "checker.py")
 chk = importlib.util.module_from_spec(sp)
 sys.modules["lrr_checker"] = chk
 sp.loader.exec_module(chk)
+Grading = runpy.run_path(str(HERE.parent / "_self_grading.py"))["Grading"]
 NEGATIVE_CONTROLS = ("skip_verdict_check", "skip_count_check", "skip_hex_check", "codepoint_sort")
+SHAPE = {"required": ("status",), "types": {"status": "string", "reason": "string", "record_id": "string"}}
 
 
 def load() -> list:
@@ -33,21 +37,10 @@ def load() -> list:
     return vectors
 
 
-def grade(vectors: list, fault: str | None = None) -> list[str]:
-    """-> the ids of the vectors NOT reproduced. A vector with no expectation cannot be graded, so it counts as not
-    reproduced: a corpus of N+1 with one ungradeable case is never N+1/N+1."""
-    bad = []
-    for v in vectors:
-        want = v.get("expect") if isinstance(v, dict) else None
-        vid = v.get("id", "?") if isinstance(v, dict) else "?"
-        if not isinstance(want, dict) or "record" not in v:
-            bad.append(vid)
-            continue
-        got = chk.check(v["record"], fault)
-        if (got.get("status"), got.get("reason"), got.get("record_id")) != (
-                want.get("status"), want.get("reason"), want.get("record_id")):
-            bad.append(vid)
-    return bad
+def outcome(v: dict, fault: str | None = None) -> bool:
+    want, got = v["expect"], chk.check(v["record"], fault)
+    return (got.get("status"), got.get("reason"), got.get("record_id")) == (
+        want.get("status"), want.get("reason"), want.get("record_id"))
 
 
 def main() -> int:
@@ -55,17 +48,28 @@ def main() -> int:
     if len(vectors) == 0:
         print("UNVERIFIABLE: ZERO_CASES (the corpus admits no vector; zero cases certify nothing)", file=sys.stderr)
         return 2
-    failures = grade(vectors)
-    for vid in failures:
-        print(f"FAIL {vid}")
-    print(f"{len(vectors) - len(failures)}/{len(vectors)} vectors reproduced")
-    ok = not failures
-    if vectors:
+    grading = Grading(vectors)
+    gradeable = []
+    for i, v in enumerate(vectors):
+        if not isinstance(v, dict) or "record" not in v:
+            grading.ungradable(i, "missing record")
+            continue
+        if not grading.expectation(i, v, "expect", **SHAPE):
+            continue
+        reproduced = outcome(v)
+        if not reproduced:
+            print(f"BAD {grading.names[i]}: differs from normative expectation")
+        grading.record(i, reproduced)
+        gradeable.append(v)
+    print(f"{grading.reproduced}/{grading.admitted} vectors reproduced")
+    code = grading.finish()
+    if code == 0 and gradeable:
         for fault in NEGATIVE_CONTROLS:
-            caught = grade(vectors, fault)
+            caught = [v["id"] for v in gradeable if not outcome(v, fault)]
             print(f"negative control {fault}: {'caught by ' + ', '.join(caught[:3]) if caught else 'NOT CAUGHT'}")
-            ok = ok and bool(caught)
-    return 0 if ok else 1
+            if not caught:
+                code = 1
+    return code
 
 
 if __name__ == "__main__":

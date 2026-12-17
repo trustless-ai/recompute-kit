@@ -2,7 +2,7 @@
 
 Real owners, unique admitted probes, and freshly reloaded/repinned manifests.
 Scan's independent owner is covered by PR #82; this suite covers the other
-20 declarations / 16 owners. Counts come from the corpus, never adapter output.
+21 declarations / 17 owners. Counts come from the corpus, never adapter output.
 The independent completeness test (#78) remains a separate obligation.
 """
 from contextlib import contextmanager, redirect_stderr
@@ -93,8 +93,8 @@ class UngradableExpectations(unittest.TestCase):
         self.assertTrue(all((int(a), int(b)) == (reproduced, admitted) for a, b in summaries), summaries)
 
     def test_valid_and_expanded_corpora(self):
-        self.assertEqual(len(CHECKS), 20)
-        self.assertEqual(len({self.fx.paths(c)[1] for c in CHECKS}), 16)
+        self.assertEqual(len(CHECKS), 21)
+        self.assertEqual(len({self.fx.paths(c)[1] for c in CHECKS}), 17)
         for check in CHECKS:
             for mode in ("normal", "extra-valid"):
                 with self.subTest(check=check, mode=mode), self.corpus(check, mode) as (n, _):
