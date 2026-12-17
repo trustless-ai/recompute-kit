@@ -27,8 +27,9 @@ floating-point number (`FLOAT_NOT_ALLOWED`).
 
 ## Vectors
 
-`lean-replay-record-v0.vectors.json`: the real EthLib `c4474ed4` record (job 2357483) and records derived from it, 7
-valid (PASS, NOT RUN twice, FAIL twice, a cached build, a key-order case) and 13 invalid, each with its expected reason.
+`lean-replay-record-v0.vectors.json`: two real records, EthLib `c4474ed4` (job 2357483) and lean-sphincs `d06a1ad1`
+`formal/` (jobs 2358372 + 2358467), and records derived from the EthLib one, 8
+valid (the two real PASS records, NOT RUN twice, FAIL twice, a cached build, a key-order case) and 13 invalid, each with its expected reason.
 `gate.py --grade` requires every vector and four negative controls (a checker that skips R5, R4, R2, or sorts keys by
 code point) each caught by at least one vector.
 

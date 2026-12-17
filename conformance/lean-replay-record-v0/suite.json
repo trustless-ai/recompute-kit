@@ -3,11 +3,11 @@
   "contract_id": "lean-replay-record.v0",
   "spec": {
     "path": "lean-replay-record-v0.spec.md",
-    "sha256": "eb1ec46af34320a6b0404dafa6eb9631428c84b578c41123c5f004a169107952"
+    "sha256": "65b2dc736b66ec0d9f53ab1fc67361a6e7d7f23b38ac18705372977f422801f5"
   },
   "vectors": {
     "path": "lean-replay-record-v0.vectors.json",
-    "sha256": "5ad4cb35efb127813e50700d29b3c2bb8611249ada90c0651239b262d1603e51"
+    "sha256": "844468a567d9b4ac668f372dbd3938ebe402c7dab9b52af667303ba45ba99218"
   },
   "adapter": {
     "kind": "stdio",

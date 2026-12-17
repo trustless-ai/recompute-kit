@@ -118,6 +118,121 @@
    }
   },
   {
+   "id": "lean-sphincs-d06a1ad1-pass",
+   "note": "the real lean-sphincs formal/ run: jobs 2358372 (leanchecker, 1,747 modules) + 2358467 (single-module replay of 6 parents)",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/lean-sphincs (formal/)",
+     "commit": "d06a1ad1e1173ff2a8fcdcfd7233e633ab85423f"
+    },
+    "toolchain": {
+     "lean": "4.36.0",
+     "lean_commit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+     "lake": "5.0.0-src+611c117"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "f1e63c780de398fb62206dd5890f27e1ad64e0e6"
+     ],
+     [
+      "mathlib",
+      "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+     ],
+     [
+      "QuantumFoundations",
+      "5ecbeec205ce3e9e4a5b7cb900c181884856ba19"
+     ],
+     [
+      "PolyFun",
+      "528b3b1fda285487e55704409bd1b058dc18fcad"
+     ],
+     [
+      "plausible",
+      "054b228ce0ac61d767c6e71ba73a24728f191b72"
+     ],
+     [
+      "LeanSearchClient",
+      "4fb58e749ef3fc0395fe274f6cab70c2ea85f1c9"
+     ],
+     [
+      "importGraph",
+      "8370c640afcd1cc3fb1cb9bf1560cc66eafee5e0"
+     ],
+     [
+      "proofwidgets",
+      "2f0f3520daeac2d9310ff25b7a877a0e5cdaa203"
+     ],
+     [
+      "aesop",
+      "66ff77cf0c4c898799e4b94d14db55f7a02d0c5a"
+     ],
+     [
+      "Qq",
+      "ff055a2fcc835935e0ae607339b455a5f5896b4b"
+     ],
+     [
+      "batteries",
+      "b4b25a3886a16daacaf6615c2eea7170a6e8f458"
+     ],
+     [
+      "cslib",
+      "22b39634cb3dc80d829683ad1f65c5680b722309"
+     ],
+     [
+      "Cli",
+      "50810f72af7618bee62fe9800dc26e806c188703"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build",
+     "exit": 0,
+     "jobs": 11441,
+     "log_sha256": "a144dbeb2452cb627fc936cbf3ab1e3db844e3f958c48f9e516d031ed58c54b0"
+    },
+    "negative_control": {
+     "fixture": "ReplayFixture.lean (ours, after EthLib's CC0 fixture)",
+     "fixture_sha256": "e9f122e42827b375646dbf32f4558016b684871e00190d9c36b95cf1b6866f7c",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker for 1,747 modules (job 2358372); leanVM formal/tools/KernelReplay.lean (single-module, sha256 718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc) for 6 parent modules on which leanchecker's multi-module mode crashed (job 2358467; its own negative control rejected, 3 positive controls accepted)",
+     "script": "replay.sh (ours, CC0)",
+     "script_sha256": "8b8b19d7f71678162640fc0b36de0bd57f6644fc279dd036e0cb5eb39f4c91d4",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 1753,
+     "skipped_declare_nothing": 0,
+     "targets": 1753,
+     "replayed": 1753,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "7f44a28d4940cccf1af55ef3abccea7d02d1ccfc9eaddf5cd492b6949756155b"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module) with the toolchain's libc++ first"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2358372 + 2358467",
+     "where": "Deucalion normal-x86 and dev-x86, node memory"
+    },
+    "notes": "PASS: 13/13 dependencies on pin, clean build, negative control rejected, 1,753 of 1,753 modules re-accepted by the kernel (1,747 by leanchecker, 6 by a single-module replay), 0 rejected, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "22e2efc402b702e2a93fa54bff84e22e32a047e2e85b4ab31e31207577fcc386"
+   }
+  },
+  {
    "id": "not-run-over-budget",
    "note": "two modules over budget: NOT RUN, never PASS",
    "record": {
