@@ -101,6 +101,13 @@ jobs:
       - name: Collapsed-state check — a marker must not answer two questions
         run: python3 tools/check_collapsed_states.py tools bin mcp
 
+      # bin/compare-lean-builds hashes two Lean builds file by file. Its controls: identical
+      # builds pass; a one-byte change, a module or a dependency built on one side only are each
+      # caught and named with their state; a root with no build or no compiled files is
+      # UNVERIFIABLE (exit 2), never a pass.
+      - name: compare-lean-builds controls — identical passes, every kind of difference is named
+        run: python3 tools/test_compare_lean_builds.py
+
       # Its own controls, for the same reason the suites have them. The second axis matters:
       # v1 of this checker flagged inert test fixtures as collapsed markers, and the original
       # controls varied only the reason axis, so they passed while it was wrong.
