@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""compare-lean-builds — are two Lean builds of the same commit the same files?
+
+    compare-lean-builds LEFT RIGHT [--json REPORT]
+
+LEFT and RIGHT are Lake project roots (the folder holding `lakefile` and `.lake/`), for
+example the same library built from source on two machines, on two architectures, or once
+from source and once restored from a cache. The tool hashes every compiled Lean file of
+each build and compares them path by path:
+
+    own                 LEFT/.lake/build/...
+    pkg/<name>          LEFT/.lake/packages/<name>/.lake/build/...
+
+Compiled files are the module's parts as Lake writes them: `.olean`, `.olean.server`,
+`.olean.private`, and `.ilean`. Every file is reported in exactly one state, and every state
+says why:
+
+    same         present on both sides, same SHA-256
+    differ       present on both sides, different SHA-256
+    only_left    built on the left side only
+    only_right   built on the right side only
+
+Identical files say the compiled proofs are byte-for-byte the same. A difference says only
+that the files differ: the cause can be harmless (an absolute build path stored in a
+message, a different encoding of the same declarations) or not, and this tool does not
+decide which. A file present on one side only usually means a build that was not complete
+(for example a dependency build saved from a partial run), which also makes the comparison
+of that package incomplete. All three are reported, never folded into "different".
+
+It reads files and hashes them. It runs no Lean, Lake or project code.
+
+EXIT CODES (the kit's tri-state convention):
+    0   compared, and every compiled file is the same on both sides
+    1   compared, and at least one file differs or is present on one side only
+    2   could not compare: a root is missing, has no `.lake/build`, or holds no compiled files
+    64  usage error
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+PARTS = (".olean", ".olean.server", ".olean.private", ".ilean")
+
+
+def part_of(name: str) -> str | None:
+    """The compiled-file part a file name ends with, longest suffix first."""
+    for suffix in sorted(PARTS, key=len, reverse=True):
+        if name.endswith(suffix):
+            return suffix
+    return None
+
+
+def build_roots(project: Path) -> dict[str, Path]:
+    """Map each group label to its build folder: 'own' and 'pkg/<name>' for each dependency built."""
+    roots: dict[str, Path] = {}
+    own = project / ".lake" / "build"
+    if own.is_dir():
+        roots["own"] = own
+    packages = project / ".lake" / "packages"
+    if packages.is_dir():
+        for pkg in sorted(packages.iterdir()):
+            b = pkg / ".lake" / "build"
+            if b.is_dir():
+                roots[f"pkg/{pkg.name}"] = b
+    return roots
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def hash_build(project: Path) -> dict[str, str]:
+    """'<group>/<path inside the build folder>' -> SHA-256, for every compiled Lean file."""
+    out: dict[str, str] = {}
+    for label, root in build_roots(project).items():
+        for f in sorted(root.rglob("*")):
+            if f.is_file() and part_of(f.name):
+                out[f"{label}/{f.relative_to(root).as_posix()}"] = sha256_file(f)
+    return out
+
+
+def group_of(key: str) -> str:
+    return "/".join(key.split("/")[:2]) if key.startswith("pkg/") else "own"
+
+
+def compare(left: dict[str, str], right: dict[str, str]) -> dict:
+    files = []
+    for key in sorted(set(left) | set(right)):
+        if key not in right:
+            state, reason = "only_left", "built on the left side only"
+        elif key not in left:
+            state, reason = "only_right", "built on the right side only"
+        elif left[key] == right[key]:
+            state, reason = "same", "same SHA-256 on both sides"
+        else:
+            state, reason = "differ", "present on both sides with different SHA-256"
+        files.append({"path": key, "group": group_of(key), "part": part_of(key),
+                      "state": state, "reason": reason,
+                      "left_sha256": left.get(key), "right_sha256": right.get(key)})
+    summary: dict[str, dict[str, dict[str, int]]] = {}
+    for f in files:
+        g = summary.setdefault(f["group"], {})
+        p = g.setdefault(f["part"], {"same": 0, "differ": 0, "only_left": 0, "only_right": 0})
+        p[f["state"]] += 1
+    return {"files": files, "summary": summary}
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="compare-lean-builds", description="Compare two Lean builds file by file.")
+    ap.add_argument("left", type=Path)
+    ap.add_argument("right", type=Path)
+    ap.add_argument("--json", type=Path, help="write the full report (every file, its state and reason) here")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit:
+        return 64
+    problems = []
+    for side, root in (("left", args.left), ("right", args.right)):
+        if not root.is_dir():
+            problems.append({"side": side, "reason": f"{root} is not a folder"})
+        elif not (root / ".lake" / "build").is_dir():
+            problems.append({"side": side, "reason": f"{root} has no .lake/build: not a built Lake project"})
+    left = hash_build(args.left) if not problems else {}
+    right = hash_build(args.right) if not problems else {}
+    if not problems:
+        for side, h in (("left", left), ("right", right)):
+            if not h:
+                problems.append({"side": side, "reason": "no compiled Lean files (.olean, .olean.server, .olean.private, .ilean) found"})
+    if problems:
+        report = {"verdict": "UNVERIFIABLE", "problems": problems}
+        if args.json:
+            args.json.write_text(json.dumps(report, indent=2) + "\n")
+        for p in problems:
+            print(f"UNVERIFIABLE ({p['side']}): {p['reason']}", file=sys.stderr)
+        return 2
+    result = compare(left, right)
+    counts = {s: sum(1 for f in result["files"] if f["state"] == s) for s in ("same", "differ", "only_left", "only_right")}
+    verdict = "IDENTICAL" if counts["same"] == len(result["files"]) else "DIFFERENT"
+    report = {"verdict": verdict, "counts": counts, **result}
+    if args.json:
+        args.json.write_text(json.dumps(report, indent=2) + "\n")
+    for group, parts in sorted(result["summary"].items()):
+        for part, c in sorted(parts.items()):
+            print(f"{group:30} {part:15} same={c['same']} differ={c['differ']} only_left={c['only_left']} only_right={c['only_right']}")
+    for f in result["files"]:
+        if f["state"] != "same":
+            print(f"{f['state'].upper()}: {f['path']} ({f['reason']})")
+    print(f"{verdict}: {counts['same']} same, {counts['differ']} differ, {counts['only_left']} left only, {counts['only_right']} right only")
+    return 0 if verdict == "IDENTICAL" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
