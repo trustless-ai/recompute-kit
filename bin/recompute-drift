@@ -66,15 +66,20 @@ def check(p, timeout):
     try:
         if p["kind"] == "git-ref":
             r.update(repo=p["repo"], ref=p["ref"], expected=p["expect"])
-            out = subprocess.run(["git", "ls-remote", "--", p["repo"], p["ref"]], capture_output=True, text=True,
+            # exact ref names only: refs/heads/<ref>, refs/tags/<ref>, or <ref> itself when it is a full name. An annotated
+            # tag's own row names the tag object, so its peeled row (^{}, the commit) is asked for explicitly and preferred
+            # (review on #114: a plain query for the tag returned only the tag object, which read as CHANGED).
+            ref = p["ref"]
+            tag = ref if ref.startswith("refs/tags/") else None if ref.startswith("refs/") else f"refs/tags/{ref}"
+            head = None if ref.startswith("refs/") else f"refs/heads/{ref}"
+            names = [n for n in (ref, head, tag, tag and tag + "^{}") if n]
+            out = subprocess.run(["git", "ls-remote", "--", p["repo"], *dict.fromkeys(names)], capture_output=True, text=True,
                                  timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
             if out.returncode != 0:
                 return {**r, "state": "UNREACHABLE", "reason": "git ls-remote failed: " + (out.stderr.strip().splitlines() or ["?"])[-1][:200]}
-            # exact ref names only: refs/heads/<ref> or refs/tags/<ref> (peeled ^{} preferred for annotated tags), or <ref> itself
             rows = [l.split("\t") for l in out.stdout.splitlines() if "\t" in l]
-            want = {p["ref"], f"refs/heads/{p['ref']}", f"refs/tags/{p['ref']}", f"refs/tags/{p['ref']}^{{}}"}
-            hits = {name: sha for sha, name in rows if name in want}
-            cur = hits.get(f"refs/tags/{p['ref']}^{{}}") or hits.get(f"refs/heads/{p['ref']}") or hits.get(f"refs/tags/{p['ref']}") or hits.get(p["ref"])
+            hits = {name: sha for sha, name in rows if name in names}
+            cur = (tag and hits.get(tag + "^{}")) or (head and hits.get(head)) or (tag and hits.get(tag)) or hits.get(ref)
             if not cur: return {**r, "state": "UNREACHABLE", "reason": f"no ref named {p['ref']!r} upstream"}
             r["current"] = cur
             return {**r, "state": "UNCHANGED" if cur == p["expect"] else "CHANGED", "reason": "same commit" if cur == p["expect"] else "the ref points at another commit"}

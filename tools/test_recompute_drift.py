@@ -4,7 +4,8 @@
 Offline: a local HTTP server and a local git repository stand in for upstream, so every state is produced on demand.
   url + sha256      unchanged, changed (one byte), HTTP 404 and connection refused (both UNREACHABLE)
   url + regex       unchanged, changed value, pattern gone (CHANGED: pattern_missing, not unreachable)
-  git-ref           unchanged, changed after a new commit, unknown ref and missing repo (both UNREACHABLE)
+  git-ref           unchanged, changed after a new commit, lightweight and annotated tags, unknown ref and missing repo
+                    (both UNREACHABLE)
   exit codes        0 all unchanged, 1 any changed, 2 unreachable but nothing changed, 64 malformed pins
   report            every pin is in the report whatever the exit code; an earlier report never survives a failed run
 """
@@ -77,6 +78,22 @@ with tempfile.TemporaryDirectory() as d:
     p = next(x for x in rep["pins"] if x["name"] == "branch")
     check("a new commit on the pinned branch: CHANGED, current commit reported", code == 1 and p["state"] == "CHANGED" and p["current"] == git("rev-parse", "HEAD", cwd=repo), str(p))
     git("reset", "-q", "--hard", c1, cwd=repo)
+
+    # Tags (review on #114): a lightweight and an annotated tag on the pinned commit are both UNCHANGED, by short and full
+    # name; the annotated one is compared by the commit it points to, not by the tag object.
+    git("tag", "light", c1, cwd=repo); git("tag", "-a", "-m", "release", "release", c1, cwd=repo)
+    tags = [{"name": n, "kind": "git-ref", "repo": str(repo), "ref": r, "expect": c1}
+            for n, r in [("light", "light"), ("light-full", "refs/tags/light"), ("annotated", "release"), ("annotated-full", "refs/tags/release")]]
+    code, rep, out = run(tags, t)
+    check("lightweight and annotated tags on the pinned commit, short and full names: all UNCHANGED",
+          code == 0 and all(state(rep, x["name"]) == "UNCHANGED" for x in tags), f"exit {code} {[(p['name'], p['state'], p.get('current')) for p in rep.get('pins', [])]}")
+    git("tag", "-d", "release", cwd=repo); (repo / "f").write_text("3"); git("commit", "-qam", "three", cwd=repo)
+    git("tag", "-a", "-m", "release", "release", "HEAD", cwd=repo)
+    code, rep, _ = run(tags[2:], t)
+    p = next(x for x in rep["pins"] if x["name"] == "annotated")
+    check("an annotated tag moved to a new commit: CHANGED, the new commit reported (not the tag object)",
+          code == 1 and p["state"] == "CHANGED" and p["current"] == git("rev-parse", "HEAD", cwd=repo), str(p))
+    git("tag", "-d", "release", "light", cwd=repo); git("reset", "-q", "--hard", c1, cwd=repo)
 
     # UNREACHABLE: never UNCHANGED, and its own exit code when nothing changed
     bad = good + [
