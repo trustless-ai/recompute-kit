@@ -74,6 +74,7 @@ off-chain value can never manufacture a pass.
 | `recompute-receipt-proof` | a log/event — the rebuilt receipt trie | the block's `receiptsRoot` |
 | `recompute-sp1-proof` | an SP1 Groth16 or Plonk proof (and a FlashProve FPV1 block) — Succinct's official v6.1.0 verifiers, hash-pinned, run locally | the program's vkey |
 | `recompute-mutation-survival` | that a suite's tests are **load-bearing** — mutate the source, the suite must catch it | the suite's own KILLED / SURVIVED |
+| `lean-kernel-replay` | a built Lean 4 project — every module replayed through Lean's kernel (`leanchecker`), one process each, after a negative control that must be rejected | the kernel, not the build's own `.olean` trust |
 
 ```bash
 # clone @ an exact ref and run its tests yourself — the atomic recomputation
@@ -96,6 +97,26 @@ bin/recompute-sp1-proof <vkey> <public_values> <proof> [--plonk] [--expect-verdi
 # or the passing suite is green about nothing (the automated form of "prove the check can fail")
 bin/recompute-mutation-survival --dir <repo> --test-cmd "npm test" --mutations mutations.json
 ```
+
+### `lean-kernel-replay`
+
+**What it does not establish.** That a statement means what its name says, or that the theorems are the ones you care
+about: it checks that the kernel accepts every declaration, not which declarations exist. Nothing about modules outside the
+sources you name, or about a build other than the one on disk. A crashed or over-budget module decides nothing (it is
+UNVERIFIABLE, never verified-bad or verified-good). The trust is moved to Lean's kernel and `leanchecker`, not removed.
+
+```bash
+cd my-lean-project && lake build
+REPLAY_JOBS=4 REPLAY_BUDGET=600 /path/to/recompute-kit/bin/lean-kernel-replay MyLib MyLib.lean
+```
+
+It refuses an unbuilt project (`lake build --no-build` must pass), replays a theorem the kernel never checked first and
+stops (exit 2) unless it is rejected for that reason, replays each module in its own process with a time budget, and runs
+every module that did not replay again alone, so a real rejection is told apart from a crash or a busy machine. Records:
+`identity.txt`, `targets.txt`, `results.tsv`, `errors.txt`, `summary.json` (verdict + hashes). The self-test
+(`tools/lean-kernel-replay/selftest.sh`, CI on x86_64 and arm64) proves each verdict can happen for the right reason.
+Adapted from ethereum/EthLib `scripts/replay.sh` (CC0); used for replays of lean-sphincs, EthLib and FlashProve on
+x86_64 and aarch64 ([records](https://github.com/Echo-Merlini/independent-runs)).
 
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC
 can't fake a value, because the proof has to root to the canonical block header.
