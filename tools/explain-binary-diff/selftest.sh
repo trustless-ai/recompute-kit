@@ -58,5 +58,13 @@ head -c 100 $W/p2 > $W/cut; s=0; $T $W/p1 $W/cut > /dev/null || s=$?; check "$s"
 # 6. Not ELF: byte counts and strings only.
 printf 'hello world one\n' > $W/t1; printf 'hello world two\n' > $W/t2
 s=0; $T $W/t1 $W/t2 --json > $W/r6 || s=$?; check "$s/$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["format"], r["bytes_differing"])' $W/r6)" "1/not ELF 3" "two text files: not ELF, 3 bytes differ"
+# 7. Review on #113: only the build ID differs and the mask matches nothing. Exit 1 is right; the mask must get no credit.
+printf 'int main(void) { return 0; }\n' > $W/bid.c
+if cc -O2 $W/bid.c -Wl,--build-id=0x11111111111111111111111111111111 -o $W/bid1 2>/dev/null \
+   && cc -O2 $W/bid.c -Wl,--build-id=0x22222222222222222222222222222222 -o $W/bid2 2>/dev/null; then
+  s=0; $T $W/bid1 $W/bid2 --mask /build/not-present --json > $W/r7 || s=$?
+  check "$s/$(starts $W/r7 'differs only in the build ID')/$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mask_hits"]["/build/not-present"])' $W/r7)" \
+    "1/True/[0, 0]" "build-ID-only difference with a mask that matches nothing: reported as build ID, mask not credited"
+else echo "SELFTEST SKIP  build-ID case: this linker does not take --build-id=0x..."; fi
 echo "selftest: $ok ok, $bad failed"; echo "--- example report (case 2, masked)"; $T $W/p1 $W/p2 --mask $W/aaaa --mask $W/bbbb || true
 [ $bad -eq 0 ]
