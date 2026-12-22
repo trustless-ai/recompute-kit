@@ -74,6 +74,7 @@ off-chain value can never manufacture a pass.
 | `recompute-receipt-proof` | a log/event — the rebuilt receipt trie | the block's `receiptsRoot` |
 | `recompute-sp1-proof` | an SP1 Groth16 or Plonk proof (and a FlashProve FPV1 block) — Succinct's official v6.1.0 verifiers, hash-pinned, run locally | the program's vkey |
 | `recompute-mutation-survival` | that a suite's tests are **load-bearing** — mutate the source, the suite must catch it | the suite's own KILLED / SURVIVED |
+| `recompute-drift` | our pins against upstream now: a branch or tag's commit, a file's SHA-256, or a value inside a file | the pins file you wrote |
 
 ```bash
 # clone @ an exact ref and run its tests yourself — the atomic recomputation
@@ -96,6 +97,23 @@ bin/recompute-sp1-proof <vkey> <public_values> <proof> [--plonk] [--expect-verdi
 # or the passing suite is green about nothing (the automated form of "prove the check can fail")
 bin/recompute-mutation-survival --dir <repo> --test-cmd "npm test" --mutations mutations.json
 ```
+
+### `recompute-drift`
+
+**What it does not establish.** Whether a change matters (a new commit may touch nothing you depend on), or that the
+pinned value was right in the first place. It compares what is upstream now with what you wrote down; it does not build,
+run or verify anything it fetches.
+
+```bash
+bin/recompute-drift tools/recompute-drift/pins.example.json --json drift.json
+```
+
+Each pin is a `git-ref` (a branch or tag must still point at a commit, via `git ls-remote`: no API, no token), a `url`
+with `expect_sha256`, or a `url` with a one-group `regex` and the value it must still give. States: UNCHANGED,
+CHANGED (both values reported; a pinned pattern that no longer matches is CHANGED as `pattern_missing`) and UNREACHABLE
+(network or HTTP error, unknown ref, git missing), which is **never** counted as unchanged. Exit 0 all unchanged, 1 any
+changed, 2 unreachable with nothing changed, 64 a malformed pins file. `tools/test_recompute_drift.py` produces every
+state offline against a local server and git repository.
 
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC
 can't fake a value, because the proof has to root to the canonical block header.
