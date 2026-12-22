@@ -49,9 +49,28 @@ if curl -sSfL -o $W/KernelReplay.lean "https://raw.githubusercontent.com/leanEth
 else
   echo "SELFTEST SKIP  real fallback: could not fetch KernelReplay.lean at $KR_COMMIT with the pinned hash"
 fi
+# Review on #112, case 1: a reused REPLAY_OUT must never let an earlier run's rows or summary count.
+if [ -f $W/out6/summary.json ]; then
+  s=0; REPLAY_OUT=$W/out6 bash "$TOOL" Demo.lean > $W/run7.log 2>&1 || s=$?   # same folder, fallback now OFF, parent crashes
+  check "$s/$(grep -o '"verdict":"[A-Za-z-]*"' $W/out6/summary.json)" '2/"verdict":"UNVERIFIABLE"' "reused folder: an old fallback row does not turn a crash into good"
+fi
+# Review on #112, case 2: a requested module that is not built (its child is) must be UNVERIFIABLE, not good.
+mkdir -p Demo/Nested; printf 'theorem Demo.Nested.c : 2 = 2 := rfl\n' > Demo/Nested/Child.lean
+lake build Demo.Nested.Child > /dev/null 2>&1
+printf 'import Demo.Nested.Child\ntheorem Demo.Nested.p : 3 = 3 := rfl\n' > Demo/Nested.lean   # parent: never built
+s=0; REPLAY_OUT=$W/out8 bash "$TOOL" Demo/Nested.lean Demo/Nested > $W/run8.log 2>&1 || s=$?
+check "$s/$(grep -c 'is not built' $W/run8.log)" "2/1" "an unbuilt requested module is UNVERIFIABLE (lake build --no-build +Module:olean)"
+rm -rf Demo/Nested Demo/Nested.lean
+# Review on #112, case 3: two module names that differ only by apostrophes must stay two rows.
+printf "theorem Demo.q1 : 4 = 4 := rfl\n" > "Demo/Q.lean"; printf "theorem Demo.q2 : 5 = 5 := rfl\n" > "Demo/Q''.lean"
+if lake build Demo.Q "Demo.Q''" > $W/q-build.log 2>&1; then
+  s=0; REPLAY_OUT=$W/out9 bash "$TOOL" "Demo/Q.lean" "Demo/Q''.lean" > $W/run9.log 2>&1 || s=$?
+  check "$s/$(cut -f1 $W/out9/results.tsv 2>/dev/null | tr '\n' ' ')" "0/Demo.Q Demo.Q'' " "names that differ by apostrophes stay two rows, each replayed"
+else echo "SELFTEST SKIP  apostrophe names: Lake would not build Demo.Q'' ($(tail -1 $W/q-build.log))"; fi
+rm -f "Demo/Q.lean" "Demo/Q''.lean"
 printf 'theorem ReplayFixture.unchecked : True := True.intro\n' > $W/GoodFixture.lean
-s=0; REPLAY_FIXTURE=$W/GoodFixture.lean REPLAY_OUT=$W/out3 bash "$TOOL" Demo > $W/run3.log 2>&1 || s=$?
-check "$s/$(grep -c 'NEGATIVE CONTROL ACCEPTED' $W/run3.log)" 2/1 "an accepted negative control stops the run"
+s=0; REPLAY_FIXTURE=$W/GoodFixture.lean REPLAY_OUT=$W/out1 bash "$TOOL" Demo > $W/run3.log 2>&1 || s=$?   # out1 held a GOOD summary
+check "$s/$(grep -c 'NEGATIVE CONTROL ACCEPTED' $W/run3.log)/$(grep -o '"verdict":"[A-Za-z-]*"' $W/out1/summary.json)" '2/1/"verdict":"UNVERIFIABLE"' "an accepted negative control stops the run and replaces the old good summary"
 echo "selftest: $ok ok, $bad failed"; for f in $W/run*.log; do echo "--- $(basename $f)"; tail -4 $f; done
 for d in $W/out1 $W/out2; do echo "=== $d"; for f in targets.txt pass1.tsv pass2.tsv errors.txt; do echo "--- $f"; { cat $d/$f 2>/dev/null || true; } | head -20; done; done
 [ $bad -eq 0 ]
