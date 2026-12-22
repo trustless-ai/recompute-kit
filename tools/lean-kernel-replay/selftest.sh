@@ -71,6 +71,12 @@ rm -f "Demo/Q.lean" "Demo/Q''.lean"
 printf 'theorem ReplayFixture.unchecked : True := True.intro\n' > $W/GoodFixture.lean
 s=0; REPLAY_FIXTURE=$W/GoodFixture.lean REPLAY_OUT=$W/out1 bash "$TOOL" Demo > $W/run3.log 2>&1 || s=$?   # out1 held a GOOD summary
 check "$s/$(grep -c 'NEGATIVE CONTROL ACCEPTED' $W/run3.log)/$(grep -o '"verdict":"[A-Za-z-]*"' $W/out1/summary.json)" '2/1/"verdict":"UNVERIFIABLE"' "an accepted negative control stops the run and replaces the old good summary"
+# Review on #112, preflight: an early stop in a reused REPLAY_OUT must replace the old summary too, not leave it.
+s=0; REPLAY_OUT=$W/out2b bash "$TOOL" Demo/Good.lean > /dev/null 2>&1 || s=$?        # a fresh good run to reuse
+s=0; REPLAY_FIXTURE=$W/no-such-fixture.lean REPLAY_OUT=$W/out2b bash "$TOOL" Demo > $W/run10.log 2>&1 || s=$?
+check "$s/$(grep -o '"verdict":"[A-Za-z-]*"' $W/out2b/summary.json)" '2/"verdict":"UNVERIFIABLE"' "missing fixture in a reused folder replaces the old good summary"
+s=0; (cd $W && REPLAY_OUT=$W/out2b bash "$TOOL" demo) > $W/run11.log 2>&1 || s=$?     # no lakefile in $W
+check "$s/$(grep -o '"verdict":"[A-Za-z-]*"' $W/out2b/summary.json)" '2/"verdict":"UNVERIFIABLE"' "no lakefile in a reused folder replaces the old good summary"
 echo "selftest: $ok ok, $bad failed"; for f in $W/run*.log; do echo "--- $(basename $f)"; tail -4 $f; done
 for d in $W/out1 $W/out2; do echo "=== $d"; for f in targets.txt pass1.tsv pass2.tsv errors.txt; do echo "--- $f"; { cat $d/$f 2>/dev/null || true; } | head -20; done; done
 [ $bad -eq 0 ]

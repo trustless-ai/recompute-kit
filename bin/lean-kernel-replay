@@ -28,8 +28,6 @@ set -euo pipefail
 [ $# -ge 1 ] || { sed -n '2,20p' "$0"; exit 2; }
 JOBS=${REPLAY_JOBS:-2}; BUDGET=${REPLAY_BUDGET:-300}; OUT=${REPLAY_OUT:-./kernel-replay-out}; SRCROOT=${REPLAY_SRCROOT:-.}
 HERE=$(cd "$(dirname "$0")" && pwd); FIXTURE=${REPLAY_FIXTURE:-$HERE/../tools/lean-kernel-replay/ReplayFixture.lean}
-[ -f lakefile.lean ] || [ -f lakefile.toml ] || { echo "run from a Lean project root (no lakefile here)" >&2; exit 2; }
-[ -f "$FIXTURE" ] || { echo "negative-control fixture not found: $FIXTURE" >&2; exit 2; }
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd); tmp=$(mktemp -d)
 # Every run starts clean: a file left by an earlier run in the same REPLAY_OUT must never count (review on #112).
 RUNFILES="steps.txt no-build.log targets-build.log identity.txt control.log fallback-control.log targets.txt pass1.tsv pass2.tsv pass3.tsv results.tsv errors.txt summary.json"
@@ -46,6 +44,9 @@ finish() {  # any exit before the final verdict writes a CURRENT UNVERIFIABLE su
 trap finish EXIT
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$OUT/steps.txt"; }
 stop() { WHY=$1; log "$1"; exit 2; }
+# Preflight runs after the handler, so an early stop also replaces an old summary in a reused REPLAY_OUT (review on #112).
+[ -f lakefile.lean ] || [ -f lakefile.toml ] || stop "run from a Lean project root (no lakefile here)"
+[ -f "$FIXTURE" ] || stop "negative-control fixture not found: $FIXTURE"
 if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -d' ' -f1; }; else sha() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
 
 # 0. What is being checked, with what. A project that isn't built is not replayed: build it first (a replay must not
