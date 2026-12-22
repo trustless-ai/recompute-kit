@@ -34,6 +34,21 @@ check "$(awk -F'\t' '$1=="Demo.Good"{print $2}' $W/out2/results.tsv)" replayed "
 # instead of crashing, verified-bad (exit 1) is also right. Only exit 0 is wrong.
 s=0; REPLAY_OUT=$W/out4 bash "$TOOL" Demo.lean > $W/run4.log 2>&1 || s=$?
 check "$([ $s -ne 0 ] && echo not-good || echo GOOD)/$(awk -F'\t' '$1=="Demo"{print $2}' $W/out4/results.tsv)" "not-good/$([ $s -eq 2 ] && echo crashed || echo failed)" "parent of a bad module is never verified-good (exit $s)"
+# Fallback for crashed modules. (a) A "checker" that accepts everything must NOT be used: it accepts the control.
+s=0; REPLAY_FALLBACK='true {}' REPLAY_OUT=$W/out5 bash "$TOOL" Demo.lean > $W/run5.log 2>&1 || s=$?
+check "$(grep -c 'FALLBACK NOT USED' $W/run5.log)/$(grep -o '"fallback_used":"[a-z]*"' $W/out5/summary.json)" '1/"fallback_used":"no"' "a fallback that accepts the control is refused"
+# (b) leanVM's single-module KernelReplay.lean (Apache-2.0, fetched at a pinned commit and hash, not vendored).
+KR_COMMIT=1dc25498; KR_SHA=718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc
+if curl -sSfL -o $W/KernelReplay.lean "https://raw.githubusercontent.com/leanEthereum/leanVM/$KR_COMMIT/formal/tools/KernelReplay.lean" 2>/dev/null \
+   && echo "$KR_SHA  $W/KernelReplay.lean" | sha256sum -c - > /dev/null 2>&1; then
+  (cd $W && LEAN_PATH= lean --root=. -c KernelReplay.c KernelReplay.lean && leanc -O2 -o kernel-replay KernelReplay.c) > $W/kr-build.log 2>&1
+  s=0; REPLAY_FALLBACK="$W/kernel-replay replay \"\$LEAN_PATH\" {}" REPLAY_OUT=$W/out6 bash "$TOOL" Demo Demo.lean > $W/run6.log 2>&1 || s=$?
+  [ -f $W/out6/results.tsv ] || { echo "--- kr-build.log"; tail -15 $W/kr-build.log; echo "--- run6.log"; tail -15 $W/run6.log; }
+  d=$(awk -F'\t' '$1=="Demo"{print $2}' $W/out6/results.tsv 2>/dev/null || true); b=$(awk -F'\t' '$1=="Demo.Bad"{print $2}' $W/out6/results.tsv 2>/dev/null || true)
+  check "$s/$b/$(grep -o '"fallback_used":"[a-z]*"' $W/out6/summary.json)" '1/failed/"fallback_used":"yes"' "real fallback is used; the unchecked theorem still fails (parent: $d)"
+else
+  echo "SELFTEST SKIP  real fallback: could not fetch KernelReplay.lean at $KR_COMMIT with the pinned hash"
+fi
 printf 'theorem ReplayFixture.unchecked : True := True.intro\n' > $W/GoodFixture.lean
 s=0; REPLAY_FIXTURE=$W/GoodFixture.lean REPLAY_OUT=$W/out3 bash "$TOOL" Demo > $W/run3.log 2>&1 || s=$?
 check "$s/$(grep -c 'NEGATIVE CONTROL ACCEPTED' $W/run3.log)" 2/1 "an accepted negative control stops the run"

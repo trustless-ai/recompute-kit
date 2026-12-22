@@ -113,7 +113,10 @@ REPLAY_JOBS=4 REPLAY_BUDGET=600 /path/to/recompute-kit/bin/lean-kernel-replay My
 It refuses an unbuilt project (`lake build --no-build` must pass), replays a theorem the kernel never checked first and
 stops (exit 2) unless it is rejected for that reason, replays each module in its own process with a time budget, and runs
 every module that did not replay again alone, so a real rejection is told apart from a crash or a busy machine. Records:
-`identity.txt`, `targets.txt`, `results.tsv`, `errors.txt`, `summary.json` (verdict + hashes). The self-test
+`identity.txt`, `targets.txt`, `results.tsv`, `errors.txt`, `summary.json` (verdict + hashes). On Lean 4.36
+`leanchecker` crashes on some parent modules (lean4#17082); `REPLAY_FALLBACK` names a second checker for modules that
+crashed alone, such as leanVM's single-module `KernelReplay.lean` (Apache-2.0, not included: fetch it at a pinned commit
+and hash, as the self-test does). It must reject the same negative control, or it is not used. The self-test
 (`tools/lean-kernel-replay/selftest.sh`, CI on x86_64 and arm64) proves each verdict can happen for the right reason.
 Adapted from ethereum/EthLib `scripts/replay.sh` (CC0); used for replays of lean-sphincs, EthLib and FlashProve on
 x86_64 and aarch64 ([records](https://github.com/Echo-Merlini/independent-runs)).
