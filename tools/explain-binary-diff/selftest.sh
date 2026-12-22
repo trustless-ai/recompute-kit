@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Self-test for bin/explain-binary-diff: real compiler builds that differ in known ways. CC0-1.0, Echo-Merlini.
+# Needs cc (gcc or clang). Each case states what the tool must say.
+set -uo pipefail
+T=$(cd "$(dirname "$0")/../.." && pwd)/bin/explain-binary-diff; export T; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+ok=0; bad=0; check() { if [ "$1" = "$2" ]; then echo "SELFTEST OK   $3"; ok=$((ok+1)); else echo "SELFTEST FAIL $3 (got '$1', want '$2')"; bad=$((bad+1)); fi; }
+v() { python3 -c 'import json,sys; print(json.load(sys.stdin)["verdict"])'; }
+src='#include <stdio.h>
+int main(void){ printf("%s %d\n", __FILE__, 42); return 0; }'
+build() { mkdir -p "$1"; printf '%s\n' "$src" > "$1/prog.c"; (cd "$1" && cc -O2 ${G:-} ${3:-} -o prog "$1/prog.c"); cp "$1/prog" "$2"; }
+starts() { python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["verdict"].startswith(sys.argv[2]))' "$1" "$2"; }
+# 1. Same source, same folder, built twice: identical, exit 0.
+build $W/same $W/s1; build $W/same $W/s2
+s=0; $T $W/s1 $W/s2 --json > $W/r1 || s=$?; check "$s/$(v < $W/r1)" "0/identical" "same source, same folder: identical bytes"
+# 2. Same source in two folders of the same length, no debug info: differs; the paths are named; masking both explains it.
+build $W/aaaa $W/p1; build $W/bbbb $W/p2
+s=0; $T $W/p1 $W/p2 --json > $W/r2 || s=$?
+check "$s" 1 "two folders: the files differ (exit 1)"
+check "$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(any("/aaaa" in p for p in r["paths_only_in"]["a"]))' $W/r2)" True "the build path of a is listed among the strings only in a"
+s=0; $T $W/p1 $W/p2 --mask $W/aaaa --mask $W/bbbb --json > $W/r3 || s=$?
+check "$s/$(starts $W/r3 'differs only in the masked paths')" "1/True" "masking both folders explains the whole difference (build-id reported as derived)"
+# 2b. With debug info (-g). Where DWARF puts the path strings depends on the folder names (here random temp folders), so
+#     after masking the debug sections are sometimes identical and sometimes keep a few offset bytes apart. Both outcomes
+#     are true for their run; what must hold is that the tool's claim is correct: an independent check re-masks each
+#     section itself and confirms every section the tool calls identical is identical, and every one it names differs.
+G=-g build $W/gggg $W/g1; G=-g build $W/hhhh $W/g2
+s=0; $T $W/g1 $W/g2 --mask $W/gggg --mask $W/hhhh --json > $W/r3b || s=$?
+echo "  (2b verdict: $(v < $W/r3b))"
+claim_ok=$(python3 - $W/g1 $W/g2 $W/r3b "$W/gggg" "$W/hhhh" <<'PY'
+import json,sys,importlib.util,importlib.machinery
+a,b,rp,ma,mb=sys.argv[1:6]
+ld=importlib.machinery.SourceFileLoader("ebd", sys.argv[0] if False else __import__("os").environ["T"]); m=ld.load_module()
+A,B=open(a,"rb").read(),open(b,"rb").read(); sa,_=m.parse_elf(A); sb,_=m.parse_elf(B); r=json.load(open(rp))
+masks=[ma.encode(),mb.encode()]; ok=True
+for s in r["sections_differing"]:
+    if s["status"]!="differs" or "note" in s: continue
+    n=s["section"]; ca=A[sa[n][0]:sa[n][0]+sa[n][1]]; cb=B[sb[n][0]:sb[n][0]+sb[n][1]]
+    same = m.masked(ca,masks)==m.masked(cb,masks)
+    if (s["after_mask"]=="identical") != same: ok=False
+named=r["verdict"].split(": ",1)[1].split(", ") if r["verdict"].startswith("differs beyond") else []
+explained=r["verdict"].startswith("differs only in the masked paths")
+ok = ok and (explained or all(x.startswith(".debug") for x in named))
+print(ok)
+PY
+)
+check "$s/$claim_ok" "1/True" "with debug info, the verdict matches an independent re-masking of every section"
+# 3. A real code change: masking the paths must NOT explain it away.
+mkdir -p $W/cccc; printf '%s\n' "${src/42/43}" > $W/cccc/prog.c; (cd $W/cccc && cc -O2 -o prog $W/cccc/prog.c); cp $W/cccc/prog $W/c1
+s=0; $T $W/p1 $W/c1 --mask $W/aaaa --mask $W/cccc --json > $W/r4 || s=$?
+check "$s/$(starts $W/r4 'differs beyond the masked paths')" "1/True" "a code change is still reported after masking"
+check "$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(".text" in r["verdict"] or ".rodata" in r["verdict"])' $W/r4)" True "and the differing code or data section is named"
+# 4. The compiler's own fix: -ffile-prefix-map makes the two folders build the same bytes.
+build $W/dddd $W/f1 "-ffile-prefix-map=$W/dddd=/src"; build $W/eeee $W/f2 "-ffile-prefix-map=$W/eeee=/src"
+s=0; $T $W/f1 $W/f2 --json > $W/r5 || s=$?; check "$s/$(v < $W/r5)" "0/identical" "with -ffile-prefix-map the two folders give identical bytes"
+# 5. Can't check is its own verdict: a missing file, and a file that claims to be ELF but is cut short.
+s=0; $T $W/p1 $W/missing > /dev/null || s=$?; check "$s" 2 "a missing file is UNVERIFIABLE (exit 2)"
+head -c 100 $W/p2 > $W/cut; s=0; $T $W/p1 $W/cut > /dev/null || s=$?; check "$s" 2 "a truncated ELF is UNVERIFIABLE (exit 2), not 'differs'"
+# 6. Not ELF: byte counts and strings only.
+printf 'hello world one\n' > $W/t1; printf 'hello world two\n' > $W/t2
+s=0; $T $W/t1 $W/t2 --json > $W/r6 || s=$?; check "$s/$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["format"], r["bytes_differing"])' $W/r6)" "1/not ELF 3" "two text files: not ELF, 3 bytes differ"
+echo "selftest: $ok ok, $bad failed"; echo "--- example report (case 2, masked)"; $T $W/p1 $W/p2 --mask $W/aaaa --mask $W/bbbb || true
+[ $bad -eq 0 ]
