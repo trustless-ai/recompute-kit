@@ -102,6 +102,40 @@ with tempfile.TemporaryDirectory() as t:
     code, rep = run(make_build(t / "l8", extra), make_build(t / "r8", changed), t)
     check("every file carries a state and a reason", all(f.get("state") and f.get("reason") for f in rep.get("files", [])))
 
+    # 9. Review on #111: unreadable parts of a build are UNVERIFIABLE, never skipped (needs a non-root user: root reads anything).
+    import os, stat
+    if os.geteuid() == 0:
+        print("SKIP  9-10: running as root, permissions cannot be denied")
+    else:
+        changed_priv = dict(BASE); changed_priv["own/lib/lean/Lib/A.olean.private"] = b"A-private-CHANGED"
+        l9, r9 = make_build(t / "l9", BASE), make_build(t / "r9", changed_priv)
+        code, rep = run(l9, r9, t)
+        check("control: a changed .olean.private is DIFFERENT when readable", code == 1 and rep.get("verdict") == "DIFFERENT", f"exit {code}")
+        dl, dr = l9 / ".lake" / "build" / "lib" / "lean" / "Lib", r9 / ".lake" / "build" / "lib" / "lean" / "Lib"
+        for d in (dl, dr): d.chmod(0)
+        try:
+            code, rep = run(l9, r9, t)
+            sides = sorted({p.get("side") for p in rep.get("problems", [])})
+            check("both subtrees unreadable: UNVERIFIABLE (exit 2), not IDENTICAL", code == 2 and rep.get("verdict") == "UNVERIFIABLE", f"exit {code} {rep.get('verdict')}")
+            check("both sides and the unreadable path are reported", sides == ["left", "right"] and all("Lib" in p.get("path", "") for p in rep.get("problems", [])), str(rep.get("problems")))
+        finally:
+            for d in (dl, dr): d.chmod(stat.S_IRWXU)
+        # 10. one unreadable FILE, with a stale IDENTICAL report already at the report path
+        l10, r10 = make_build(t / "l10", BASE), make_build(t / "r10", BASE)
+        code, rep = run(l10, r10, t)
+        check("control: identical builds write IDENTICAL", rep.get("verdict") == "IDENTICAL")
+        f = r10 / ".lake" / "build" / "lib" / "lean" / "Lib" / "A.olean"; f.chmod(0)
+        try:
+            code, rep = run(l10, r10, t)   # same report path: the old IDENTICAL must be replaced
+            check("one unreadable file: UNVERIFIABLE (exit 2), the old IDENTICAL report replaced", code == 2 and rep.get("verdict") == "UNVERIFIABLE", f"exit {code} {rep.get('verdict')}")
+        finally:
+            f.chmod(stat.S_IRUSR | stat.S_IWUSR)
+        # 11. a genuinely absent file in a readable tree is still only_left / only_right, not UNVERIFIABLE
+        fewer = dict(BASE); del fewer["own/lib/lean/Lib/A.olean"]
+        code, rep = run(make_build(t / "l11", BASE), make_build(t / "r11", fewer), t)
+        st = {f["path"]: f["state"] for f in rep.get("files", [])}
+        check("an absent file in a readable tree stays only_left (exit 1)", code == 1 and st.get("own/lib/lean/Lib/A.olean") == "only_left", f"exit {code}")
+
 if failures:
     print(f"{len(failures)} check(s) failed")
     sys.exit(1)

@@ -32,7 +32,9 @@ It reads files and hashes them. It runs no Lean, Lake or project code.
 EXIT CODES (the kit's tri-state convention):
     0   compared, and every compiled file is the same on both sides
     1   compared, and at least one file differs or is present on one side only
-    2   could not compare: a root is missing, has no `.lake/build`, or holds no compiled files
+    2   could not compare: a root is missing, has no `.lake/build`, holds no compiled files, or a
+        folder or file inside a build could not be read (side and path reported). An unreadable
+        part of a build is never skipped: skipping it could hide a difference.
     64  usage error
 """
 from __future__ import annotations
@@ -40,6 +42,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -55,7 +58,8 @@ def part_of(name: str) -> str | None:
 
 
 def build_roots(project: Path) -> dict[str, Path]:
-    """Map each group label to its build folder: 'own' and 'pkg/<name>' for each dependency built."""
+    """Map each group label to its build folder: 'own' and 'pkg/<name>' for each dependency built.
+    Raises OSError if the packages folder cannot be listed (never treated as 'no packages')."""
     roots: dict[str, Path] = {}
     own = project / ".lake" / "build"
     if own.is_dir():
@@ -77,13 +81,28 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def hash_build(project: Path) -> dict[str, str]:
-    """'<group>/<path inside the build folder>' -> SHA-256, for every compiled Lean file."""
+def hash_build(project: Path, side: str, problems: list) -> dict[str, str]:
+    """'<group>/<path inside the build folder>' -> SHA-256, for every compiled Lean file.
+    Every folder that cannot be listed and every file that cannot be read is recorded in `problems`
+    with its side and path: an unreadable subtree must never look like an absent one (review on #111)."""
     out: dict[str, str] = {}
-    for label, root in build_roots(project).items():
-        for f in sorted(root.rglob("*")):
-            if f.is_file() and part_of(f.name):
-                out[f"{label}/{f.relative_to(root).as_posix()}"] = sha256_file(f)
+    try:
+        roots = build_roots(project)
+    except OSError as e:
+        problems.append({"side": side, "path": str(e.filename or project), "reason": f"cannot list: {e.strerror or e}"})
+        return out
+    for label, root in roots.items():
+        def onerror(e: OSError, side=side):
+            problems.append({"side": side, "path": str(e.filename), "reason": f"cannot list folder: {e.strerror or e}"})
+        for d, _dirs, names in os.walk(root, onerror=onerror):
+            for n in sorted(names):
+                if not part_of(n):
+                    continue
+                f = Path(d) / n
+                try:
+                    out[f"{label}/{f.relative_to(root).as_posix()}"] = sha256_file(f)
+                except OSError as e:
+                    problems.append({"side": side, "path": str(f), "reason": f"cannot read file: {e.strerror or e}"})
     return out
 
 
@@ -128,8 +147,12 @@ def main(argv: list[str]) -> int:
             problems.append({"side": side, "reason": f"{root} is not a folder"})
         elif not (root / ".lake" / "build").is_dir():
             problems.append({"side": side, "reason": f"{root} has no .lake/build: not a built Lake project"})
-    left = hash_build(args.left) if not problems else {}
-    right = hash_build(args.right) if not problems else {}
+    if args.json and args.json.exists():
+        args.json.unlink()   # a report from an earlier run must never be left behind (review on #111)
+    roots_ok = not problems
+    # Both sides are always scanned, so every unreadable path on either side is reported (review on #111).
+    left = hash_build(args.left, "left", problems) if roots_ok else {}
+    right = hash_build(args.right, "right", problems) if roots_ok else {}
     if not problems:
         for side, h in (("left", left), ("right", right)):
             if not h:
@@ -139,7 +162,7 @@ def main(argv: list[str]) -> int:
         if args.json:
             args.json.write_text(json.dumps(report, indent=2) + "\n")
         for p in problems:
-            print(f"UNVERIFIABLE ({p['side']}): {p['reason']}", file=sys.stderr)
+            print(f"UNVERIFIABLE ({p['side']}): {p.get('path', '')} {p['reason']}".replace("  ", " "), file=sys.stderr)
         return 2
     result = compare(left, right)
     counts = {s: sum(1 for f in result["files"] if f["state"] == s) for s in ("same", "differ", "only_left", "only_right")}
