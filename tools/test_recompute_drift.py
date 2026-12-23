@@ -95,6 +95,24 @@ with tempfile.TemporaryDirectory() as d:
           code == 1 and p["state"] == "CHANGED" and p["current"] == git("rev-parse", "HEAD", cwd=repo), str(p))
     git("tag", "-d", "release", "light", cwd=repo); git("reset", "-q", "--hard", c1, cwd=repo)
 
+    # A short name held by a branch and a tag (review on #114): when they point at different commits the short name is
+    # ambiguous for both tag types; the qualified names still resolve. When they agree, the short name is fine.
+    (repo / "f").write_text("4"); git("commit", "-qam", "four", cwd=repo); c4 = git("rev-parse", "HEAD", cwd=repo)
+    amb = [{"name": n, "kind": "git-ref", "repo": str(repo), "ref": r, "expect": c1}
+           for n, r in [("short", "main"), ("heads", "refs/heads/main"), ("tags", "refs/tags/main")]]
+    for kind, args in [("lightweight", ["main", c1]), ("annotated", ["-a", "-m", "m", "main", c1])]:
+        git("tag", *args, cwd=repo)
+        code, rep, _ = run(amb, t)
+        got = [state(rep, x["name"]) for x in amb]
+        short = next((x for x in rep.get("pins", []) if x["name"] == "short"), {})
+        check(f"branch and {kind} tag share a name at different commits: short name UNREACHABLE (ambiguous), heads CHANGED, tags UNCHANGED",
+              got == ["UNREACHABLE", "CHANGED", "UNCHANGED"] and "ambiguous" in short.get("reason", ""), f"{got} {short.get('reason')}")
+        git("tag", "-d", "main", cwd=repo)
+    git("tag", "-a", "-m", "m", "main", c4, cwd=repo)
+    code, rep, _ = run([dict(amb[0], expect=c4)], t)
+    check("branch and tag share a name at the same commit: short name UNCHANGED", state(rep, "short") == "UNCHANGED", str(rep.get("pins")))
+    git("tag", "-d", "main", cwd=repo); git("reset", "-q", "--hard", c1, cwd=repo)
+
     # UNREACHABLE: never UNCHANGED, and its own exit code when nothing changed
     bad = good + [
         {"name": "404", "kind": "url", "url": f"{base}/gone.bin", "expect_sha256": sha(b"x")},

@@ -23,7 +23,9 @@ Optional per pin: "why" (free text, carried into the report).
 States and why:
   UNCHANGED    looked, and the current value equals the pin
   CHANGED      looked, and the current value differs (both values reported), or the pinned pattern is gone
-  UNREACHABLE  could not look: network error, HTTP error, timeout, unknown ref, git missing. Never counted as unchanged.
+  UNREACHABLE  could not look: network error, HTTP error, timeout, unknown ref, git missing, or a short ref name held by
+               both a branch and a tag at different commits (pin the full refs/heads/ or refs/tags/ name). Never counted as
+               unchanged.
 
 Exit codes (the kit's tri-state): 0 every pin UNCHANGED · 1 at least one CHANGED · 2 none changed but at least one
 UNREACHABLE · 64 usage error or a malformed pins file. Every pin is reported whatever the exit code.
@@ -79,7 +81,14 @@ def check(p, timeout):
                 return {**r, "state": "UNREACHABLE", "reason": "git ls-remote failed: " + (out.stderr.strip().splitlines() or ["?"])[-1][:200]}
             rows = [l.split("\t") for l in out.stdout.splitlines() if "\t" in l]
             hits = {name: sha for sha, name in rows if name in names}
-            cur = (tag and hits.get(tag + "^{}")) or (head and hits.get(head)) or (tag and hits.get(tag)) or hits.get(ref)
+            tag_commit = tag and (hits.get(tag + "^{}") or hits.get(tag))   # a tag by the commit it names, either tag type
+            head_commit = head and hits.get(head)
+            # a short name held by both a branch and a tag that point at different commits has no single answer, whatever
+            # the tag type: ask for a qualified ref instead of picking one (review on #114).
+            if tag_commit and head_commit and tag_commit != head_commit:
+                return {**r, "state": "UNREACHABLE", "current": None, "candidates": {head: head_commit, tag: tag_commit},
+                        "reason": f"ambiguous: {p['ref']!r} names both a branch and a tag at different commits; pin refs/heads/{p['ref']} or refs/tags/{p['ref']}"}
+            cur = tag_commit or head_commit or hits.get(ref)
             if not cur: return {**r, "state": "UNREACHABLE", "reason": f"no ref named {p['ref']!r} upstream"}
             r["current"] = cur
             return {**r, "state": "UNCHANGED" if cur == p["expect"] else "CHANGED", "reason": "same commit" if cur == p["expect"] else "the ref points at another commit"}
