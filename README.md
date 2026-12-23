@@ -139,7 +139,8 @@ reject a planted fault (a theorem of type `False` the kernel never checked) and 
 not used and its verdict is UNVERIFIABLE. Each kernel then checks the export from scratch within `XK_BUDGET`. nanoda
 signals a failed check by a panic in its type checker (exit 101): that counts as a rejection, with the panic recorded;
 only a signal or a timeout decides nothing. Records: `identity.txt` (kernel and exporter hashes), `targets.txt`,
-`results.tsv` (one row per kernel), `axioms.txt`, `errors.txt`, `summary.json` (a verdict per kernel, the export's
+`results.tsv` (one row per kernel), `axioms.txt`, `errors.txt`, `skipped.txt` (source files whose name starts with a
+dot, such as macOS `._` sidecars: no module, left out and listed), `summary.json` (a verdict per kernel, the export's
 sha256). Download the release archive and check it against the sha256 GitHub publishes for it. The approach follows
 `tools/lean/kernels.py` of [anthropics/crypto-notes](https://github.com/anthropics/crypto-notes) (MIT/CC0). The
 self-test (`tools/lean-kernel-crosscheck/selftest.sh`, CI on x86_64 and arm64 with Lean 4.34.1 and 4.36.0) proves each

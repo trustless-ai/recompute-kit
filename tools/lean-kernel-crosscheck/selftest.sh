@@ -7,6 +7,7 @@
 #   3. a "kernel" that accepts everything                  -> refused by its controls: not_used, UNVERIFIABLE (exit 2)
 #   4. a "kernel" that rejects everything                  -> refused by the correct control: not_used (exit 2)
 #   5. a stop before any verdict in a reused output folder  -> the old summary is replaced by UNVERIFIABLE
+#   6. a macOS ._ sidecar next to the sources               -> left out, listed in skipped.txt, each kernel verified-good
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); TOOL=$HERE/../../bin/lean-kernel-crosscheck; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 : "${XK_RELEASE:?set XK_RELEASE to the unpacked Lean 4.35.0 release}"
@@ -53,6 +54,14 @@ done
 # 5. reused folder, early stop: the old verified-good summary must not survive
 s=0; XK_RELEASE=$W/nowhere XK_OUT=$W/out1 bash "$TOOL" Demo > $W/run5.log 2>&1 || s=$?
 check "$s/$(grep -o '"verdict":"[A-Za-z-]*"' $W/out1/summary.json)" '2/"verdict":"UNVERIFIABLE"' "a stop in a reused folder replaces the old summary"
+
+# 6. a macOS AppleDouble sidecar in a source folder is no module
+rm -f Demo/Bad.lean; printf 'import Demo.Basic\nimport Demo.Good\n' > Demo.lean; lake build > /dev/null
+printf '\0\5\26\7\0\2\0\0Mac OS X' > Demo/._Good.lean
+s=0; XK_OUT=$W/out6 bash "$TOOL" Demo Demo.lean > $W/run6.log 2>&1 || s=$?
+check "$s/$(v $W/out6/summary.json nanoda)/$(v $W/out6/summary.json con-leche)/$(cat $W/out6/skipped.txt 2>/dev/null)" \
+  "0/verified-good/verified-good/Demo/._Good.lean" "a ._ sidecar is left out and listed in skipped.txt"
+[ $s -eq 0 ] || tail -5 $W/run6.log
 
 echo "selftest: $ok ok, $bad failed"
 [ $bad -eq 0 ]

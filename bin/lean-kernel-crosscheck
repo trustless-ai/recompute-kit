@@ -36,7 +36,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); FIXTURE=${XK_FIXTURE:-$HERE/../tools/lean-k
 EXPORT_SRC=$HERE/../tools/lean-kernel-crosscheck/Export.lean
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd); tmp=$(mktemp -d)
 # Every run starts clean: a file left by an earlier run in the same XK_OUT must never count.
-RUNFILES="steps.txt identity.txt exporter-build.log targets.txt targets-build.log export.log axioms.txt results.tsv errors.txt summary.json"
+RUNFILES="steps.txt identity.txt exporter-build.log targets.txt targets-build.log export.log axioms.txt results.tsv errors.txt summary.json skipped.txt"
 for f in $RUNFILES; do rm -f "$OUT/$f"; done; rm -f "$OUT"/control-*.log "$OUT"/kernel-*.log
 DONE=no
 finish() {  # any exit before the final verdict writes a CURRENT UNVERIFIABLE summary
@@ -124,9 +124,14 @@ done
 
 # 3. Targets: the modules of the given sources, each built (as in bin/lean-kernel-replay).
 for s in "$@"; do [ -d "$s" ] || [ -f "$s" ] || stop "no such source: $s"; done
+# A file or folder whose name starts with a dot (macOS ._ sidecars, editor backups) is no module: it is left out and
+# listed in skipped.txt, never silently.
 for s in "$@"; do
   if [ -d "$s" ]; then find "$s" -name '*.lean' -not -path '*/.lake/*'; else echo "$s"; fi
-done | sed 's#^\./##' | { r=${SRCROOT#./}; r=${r%/}; if [ "$r" = . ] || [ -z "$r" ]; then cat; else awk -v p="$r/" 'index($0,p)==1{$0=substr($0,length(p)+1)} {print}'; fi; } \
+done | sed 's#^\./##' > "$tmp/srcfiles"
+grep -E '(^|/)\.' "$tmp/srcfiles" > "$OUT/skipped.txt" || true
+[ -s "$OUT/skipped.txt" ] && log "skipped $(wc -l < "$OUT/skipped.txt" | tr -d ' ') file(s) whose name starts with a dot (see skipped.txt)"
+grep -vE '(^|/)\.' "$tmp/srcfiles" | { r=${SRCROOT#./}; r=${r%/}; if [ "$r" = . ] || [ -z "$r" ]; then cat; else awk -v p="$r/" 'index($0,p)==1{$0=substr($0,length(p)+1)} {print}'; fi; } \
   | sed 's/\.lean$//; s#/#.#g' | LC_ALL=C sort -u > "$OUT/targets.txt"
 n=$(wc -l < "$OUT/targets.txt" | tr -d ' '); [ "$n" -gt 0 ] || stop "no modules found in: $*"
 tr '\n' '\0' < "$OUT/targets.txt" | xargs -0 -n 200 bash -c 'a=(); for m; do a+=("+$m:olean"); done; lake build --no-build "${a[@]}" 2>&1 | sed "s/^/  /"; exit "${PIPESTATUS[0]}"' _ \
