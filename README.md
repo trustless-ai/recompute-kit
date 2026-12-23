@@ -75,6 +75,7 @@ off-chain value can never manufacture a pass.
 | `recompute-sp1-proof` | an SP1 Groth16 or Plonk proof (and a FlashProve FPV1 block) — Succinct's official v6.1.0 verifiers, hash-pinned, run locally | the program's vkey |
 | `recompute-mutation-survival` | that a suite's tests are **load-bearing** — mutate the source, the suite must catch it | the suite's own KILLED / SURVIVED |
 | `lean-kernel-replay` | a built Lean 4 project — every module replayed through Lean's kernel (`leanchecker`), one process each, after a negative control that must be rejected | the kernel, not the build's own `.olean` trust |
+| `lean-kernel-crosscheck` | the same project's declarations checked by **kernels other than Lean's** (nanoda, con-leche, from the Lean 4.35.0 release), each after its own planted fault and correct control, each with its own verdict | each other kernel, separately |
 
 ```bash
 # clone @ an exact ref and run its tests yourself — the atomic recomputation
@@ -120,6 +121,29 @@ and hash, as the self-test does). It must reject the same negative control, or i
 (`tools/lean-kernel-replay/selftest.sh`, CI on x86_64 and arm64) proves each verdict can happen for the right reason.
 Adapted from ethereum/EthLib `scripts/replay.sh` (CC0); used for replays of lean-sphincs, EthLib and FlashProve on
 x86_64 and aarch64 ([records](https://github.com/Echo-Merlini/independent-runs)).
+
+### `lean-kernel-crosscheck`
+
+**What it does not establish.** Everything `lean-kernel-replay` does not, and: unsafe and partial declarations (the
+exporter leaves them out, as lean4export does by default). A project's own axioms are listed and permitted, not judged.
+The two kernels are separate checks with separate verdicts; nothing here says "verified by N kernels".
+
+```bash
+cd my-lean-project && lake build
+XK_RELEASE=/path/to/lean-4.35.0-linux /path/to/recompute-kit/bin/lean-kernel-crosscheck MyLib MyLib.lean
+```
+
+Lean's own exporter (`LeanExport/Basic.lean` from the release, Apache-2.0, unchanged) is compiled with the project's
+Lean and writes every declaration of the named modules with all they rely on. Before the project, each kernel must
+reject a planted fault (a theorem of type `False` the kernel never checked) and accept a small correct module, or it is
+not used and its verdict is UNVERIFIABLE. Each kernel then checks the export from scratch within `XK_BUDGET`. nanoda
+signals a failed check by a panic in its type checker (exit 101): that counts as a rejection, with the panic recorded;
+only a signal or a timeout decides nothing. Records: `identity.txt` (kernel and exporter hashes), `targets.txt`,
+`results.tsv` (one row per kernel), `axioms.txt`, `errors.txt`, `summary.json` (a verdict per kernel, the export's
+sha256). Download the release archive and check it against the sha256 GitHub publishes for it. The approach follows
+`tools/lean/kernels.py` of [anthropics/crypto-notes](https://github.com/anthropics/crypto-notes) (MIT/CC0). The
+self-test (`tools/lean-kernel-crosscheck/selftest.sh`, CI on x86_64 and arm64 with Lean 4.34.1 and 4.36.0) proves each
+per-kernel verdict can happen for the right reason, and that a fake kernel accepting or rejecting everything is refused.
 
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC
 can't fake a value, because the proof has to root to the canonical block header.
