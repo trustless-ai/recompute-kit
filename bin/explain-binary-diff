@@ -130,12 +130,18 @@ def main(argv):
         # A mask gets credit only for a section it actually made identical (review on #113): a build-ID-only difference,
         # or masks that match nothing, must not read as "explained by the paths".
         equalised = [s["section"] for s in diff_secs if s.get("after_mask") == "identical"]
+        # the build-ID explanation needs an observed build-ID difference: both present and unequal (review on #113)
+        bid = r.get("build_id") or {}
+        bid_differs = bool(bid.get("a")) and bool(bid.get("b")) and bid["a"] != bid["b"]
         if whole: r["verdict"] = "differs only in the masked paths (whole files identical after masking)"
         elif r.get("format") == "ELF" and not still and not only and equalised:
             r["verdict"] = "differs only in the masked paths, section by section (headers or layout aside)"
-        elif r.get("format") == "ELF" and not still and not only:
+        elif r.get("format") == "ELF" and not still and not only and bid_differs:
             r["verdict"] = "differs only in the build ID: " + (", ".join(s["section"] for s in r.get("sections_differing", [])) or "(outside sections)") + \
                 "; the masks equalised no section (a build ID can also be set explicitly or at random, e.g. ld --build-id)"
+        elif r.get("format") == "ELF" and not still and not only:
+            # no section payload differs and no build ID differs either (review on #113: a changed section alignment)
+            r["verdict"] = "files differ outside the compared section contents (headers, alignment or layout); the masks equalised no section"
         else: r["verdict"] = "differs beyond the masked paths: " + ", ".join(still + only or ["(outside sections)"])
     else:
         r["verdict"] = "differs"

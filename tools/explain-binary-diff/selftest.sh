@@ -66,5 +66,14 @@ if cc -O2 $W/bid.c -Wl,--build-id=0x11111111111111111111111111111111 -o $W/bid1 
   check "$s/$(starts $W/r7 'differs only in the build ID')/$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mask_hits"]["/build/not-present"])' $W/r7)" \
     "1/True/[0, 0]" "build-ID-only difference with a mask that matches nothing: reported as build ID, mask not credited"
 else echo "SELFTEST SKIP  build-ID case: this linker does not take --build-id=0x..."; fi
+# 8. Review on #113: neither object has a build ID and only a section's alignment changed. No payload differs, so the
+#    build-ID explanation must not appear.
+printf 'int value = 42;\n' > $W/al.c
+if cc -c $W/al.c -o $W/al1.o 2>/dev/null && objcopy --set-section-alignment .comment=16 $W/al1.o $W/al2.o 2>/dev/null \
+   && ! cmp -s $W/al1.o $W/al2.o; then
+  s=0; $T $W/al1.o $W/al2.o --mask /build/not-present --json > $W/r8 || s=$?
+  check "$s/$(starts $W/r8 'files differ outside the compared section contents')/$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["build_id"], len(r["sections_differing"]))' $W/r8)" \
+    "1/True/{'a': None, 'b': None} 0" "no build ID on either side, alignment-only change: not reported as a build-ID difference"
+else echo "SELFTEST SKIP  alignment case: this objcopy does not take --set-section-alignment"; fi
 echo "selftest: $ok ok, $bad failed"; echo "--- example report (case 2, masked)"; $T $W/p1 $W/p2 --mask $W/aaaa --mask $W/bbbb || true
 [ $bad -eq 0 ]
