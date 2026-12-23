@@ -133,12 +133,19 @@ def main(argv):
         # the build-ID explanation needs an observed build-ID difference: both present and unequal (review on #113)
         bid = r.get("build_id") or {}
         bid_differs = bool(bid.get("a")) and bool(bid.get("b")) and bid["a"] != bid["b"]
+        # "only the build ID" must hold for the whole file: with the build-ID notes blanked on both sides, the files have
+        # to be equal byte for byte; otherwise something outside the sections differs too (review on #113)
+        outside = r.get("format") == "ELF" and blank(A, sa, DERIVED) != blank(B, sb, DERIVED)
+        r["differs_outside_sections"] = outside
         if whole: r["verdict"] = "differs only in the masked paths (whole files identical after masking)"
         elif r.get("format") == "ELF" and not still and not only and equalised:
             r["verdict"] = "differs only in the masked paths, section by section (headers or layout aside)"
-        elif r.get("format") == "ELF" and not still and not only and bid_differs:
+        elif r.get("format") == "ELF" and not still and not only and bid_differs and not outside:
             r["verdict"] = "differs only in the build ID: " + (", ".join(s["section"] for s in r.get("sections_differing", [])) or "(outside sections)") + \
                 "; the masks equalised no section (a build ID can also be set explicitly or at random, e.g. ld --build-id)"
+        elif r.get("format") == "ELF" and not still and not only and bid_differs:
+            # the build ID differs AND bytes outside the sections do (review on #113: build ID plus a section alignment)
+            r["verdict"] = "among the compared section contents only the build ID differs; the files also differ outside them (headers, alignment or layout); the masks equalised no section"
         elif r.get("format") == "ELF" and not still and not only:
             # no section payload differs and no build ID differs either (review on #113: a changed section alignment)
             r["verdict"] = "files differ outside the compared section contents (headers, alignment or layout); the masks equalised no section"
@@ -146,6 +153,13 @@ def main(argv):
     else:
         r["verdict"] = "differs"
     out(r, as_json); return 1
+
+def blank(buf, secs, names):
+    """The file with the contents of the named sections set to zero bytes (the sections stay where they are)."""
+    b = bytearray(buf)
+    for n in names:
+        if n in secs: o, n_bytes = secs[n][0], secs[n][1]; b[o:o + n_bytes] = bytes(n_bytes)
+    return bytes(b)
 
 def out(r, as_json):
     if as_json: print(json.dumps(r, indent=1)); return

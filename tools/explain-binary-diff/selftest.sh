@@ -75,5 +75,17 @@ if cc -c $W/al.c -o $W/al1.o 2>/dev/null && objcopy --set-section-alignment .com
   check "$s/$(starts $W/r8 'files differ outside the compared section contents')/$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["build_id"], len(r["sections_differing"]))' $W/r8)" \
     "1/True/{'a': None, 'b': None} 0" "no build ID on either side, alignment-only change: not reported as a build-ID difference"
 else echo "SELFTEST SKIP  alignment case: this objcopy does not take --set-section-alignment"; fi
+# 9. Review on #113: three equal-sized objects. A/B differ only in the build ID; B/C only in a section alignment; A/C in
+#    both. Only A/B may say "only the build ID"; A/C must say the files also differ outside the sections.
+printf 'int value = 42;\n' > $W/t9.c
+if cc -c $W/t9.c -o $W/t9.o 2>/dev/null && ld -r --build-id=0x11111111111111111111111111111111 $W/t9.o -o $W/t9a.o 2>/dev/null \
+   && ld -r --build-id=0x22222222222222222222222222222222 $W/t9.o -o $W/t9b.o 2>/dev/null \
+   && objcopy --set-section-alignment .data=8 $W/t9b.o $W/t9c.o 2>/dev/null && ! cmp -s $W/t9b.o $W/t9c.o; then
+  for pair in "a b differs only in the build ID" "b c files differ outside the compared section contents" "a c among the compared section contents only the build ID differs"; do
+    set -- $pair; x=$1; y=$2; shift 2; want="$*"
+    s=0; $T $W/t9$x.o $W/t9$y.o --mask /build/not-present --json > $W/r9$x$y || s=$?
+    check "$s/$(starts $W/r9$x$y "$want")" "1/True" "build ID and alignment, pair $x/$y: '$want'"
+  done
+else echo "SELFTEST SKIP  build-ID-plus-alignment case: this ld or objcopy lacks --build-id=0x... or --set-section-alignment"; fi
 echo "selftest: $ok ok, $bad failed"; echo "--- example report (case 2, masked)"; $T $W/p1 $W/p2 --mask $W/aaaa --mask $W/bbbb || true
 [ $bad -eq 0 ]
