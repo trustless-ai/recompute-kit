@@ -15,7 +15,7 @@
   "dependencies": [
     {
       "path": "../../bin/conformance",
-      "sha256": "2360e7241340295a909504ce6b80e4fb7650b401c2215ed6fdb74eadebc280d0"
+      "sha256": "adfe3cb7ccc9bbbe8d2aeccc517eb95169cef888fa290f5206513aecff6fab88"
     },
     {
       "path": "../captured-admission-v0/admission_check.py",
