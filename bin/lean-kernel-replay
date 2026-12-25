@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# bin/lean-kernel-replay: replay every module of a built Lean project through Lean's kernel, one process per module, with a
+# per-module time budget, a negative control that must be rejected first, and honest outcomes.
+# CC0-1.0. Echo-Merlini. Adapted from ethereum/EthLib scripts/replay.sh (CC0-1.0); generalised and extended.
+#
+# Usage (from the project root, after `lake build`):
+#   bin/lean-kernel-replay SRC [SRC...]      SRC = a source folder or .lean file, relative to the project root
+# Environment:
+#   REPLAY_JOBS=2      modules replayed at the same time
+#   REPLAY_BUDGET=300  seconds per module (leanchecker is killed after that: "over budget", never "failed")
+#   REPLAY_OUT=./kernel-replay-out
+#   REPLAY_FIXTURE=<kit>/tools/lean-kernel-replay/ReplayFixture.lean
+#   REPLAY_SRCROOT=.   the folder module names start from (Lake's srcDir), if it isn't the project root
+#   REPLAY_FALLBACK=   optional: a second checker for modules leanchecker CRASHED on alone, as a command in which {}
+#                      is the module and $LEAN_PATH the project's search path, e.g.
+#                      '/path/kernel-replay replay "$LEAN_PATH" {}' (leanVM's single-module KernelReplay.lean, compiled).
+#                      It must reject the negative control too, or it is not used. Its verdict is recorded as
+#                      fallback_replayed / fallback_failed, and the checker's sha256 goes into identity.txt.
+#
+# Outcomes per module (results.tsv): replayed | failed (the kernel rejected something) | over_budget | crashed (a signal:
+# the checker died, so nothing was decided: NOT RUN, never FAIL). Every module that did not replay in the parallel pass is
+# run again ALONE with the same budget; the second result is the one that counts, and both are kept.
+# Verdict, the kit's tri-state (summary.json + exit code):
+#   0 verified-good  the negative control was rejected for the right reason and every module replayed
+#   1 verified-bad   at least one module was rejected by the kernel when replayed alone
+#   2 UNVERIFIABLE   nothing rejected, but some module crashed or ran over budget, the control was accepted, or setup failed
+set -euo pipefail
+[ $# -ge 1 ] || { sed -n '2,20p' "$0"; exit 2; }
+JOBS=${REPLAY_JOBS:-2}; BUDGET=${REPLAY_BUDGET:-300}; OUT=${REPLAY_OUT:-./kernel-replay-out}; SRCROOT=${REPLAY_SRCROOT:-.}
+HERE=$(cd "$(dirname "$0")" && pwd); FIXTURE=${REPLAY_FIXTURE:-$HERE/../tools/lean-kernel-replay/ReplayFixture.lean}
+mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd); tmp=$(mktemp -d)
+# Every run starts clean: a file left by an earlier run in the same REPLAY_OUT must never count (review on #112).
+RUNFILES="steps.txt no-build.log targets-build.log identity.txt control.log fallback-control.log targets.txt pass1.tsv pass2.tsv pass3.tsv results.tsv errors.txt summary.json"
+for f in $RUNFILES; do rm -f "$OUT/$f"; done
+DONE=no
+finish() {  # any exit before the final verdict writes a CURRENT UNVERIFIABLE summary, never leaves an old one behind
+  local x=$?; rm -rf "$tmp" "$PWD/.replay-fixture-$$"
+  if [ "$DONE" != yes ]; then
+    printf '{"tool":"recompute-kit/bin/lean-kernel-replay","verdict":"UNVERIFIABLE","reason":"%s","exit":%s}\n' "${WHY:-stopped before a verdict}" "$x" > "$OUT/summary.json"
+    [ "$x" -eq 0 ] && x=2
+  fi
+  exit "$x"   # end on the intended code: the trap's own last command must not replace it
+}
+trap finish EXIT
+log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$OUT/steps.txt"; }
+stop() { WHY=$1; log "$1"; exit 2; }
+# Preflight runs after the handler, so an early stop also replaces an old summary in a reused REPLAY_OUT (review on #112).
+[ -f lakefile.lean ] || [ -f lakefile.toml ] || stop "run from a Lean project root (no lakefile here)"
+[ -f "$FIXTURE" ] || stop "negative-control fixture not found: $FIXTURE"
+if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -d' ' -f1; }; else sha() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
+
+# 0. What is being checked, with what. A project that isn't built is not replayed: build it first (a replay must not
+#    silently compile something else).
+lake build --no-build > "$OUT/no-build.log" 2>&1 || stop "the project is not built (lake build --no-build failed): run lake build first"
+CHECKER=$(lake env bash -c 'command -v leanchecker') || stop "leanchecker not found in the toolchain"
+{ echo "lean: $(lake env lean --version)"; echo "leanchecker: $CHECKER sha256 $(sha "$CHECKER")"
+  echo "project: $(git rev-parse HEAD 2>/dev/null || echo 'not a git checkout') status-lines $(git status --short 2>/dev/null | wc -l | tr -d ' ')"
+  echo "jobs $JOBS budget ${BUDGET}s"; } > "$OUT/identity.txt"
+log "$(tr '\n' ';' < "$OUT/identity.txt")"
+
+# 1. Negative control: a theorem the kernel never checked (type False, proof True.intro) must be REJECTED, for that reason.
+#    Recent Lean compiles only files inside the project root, so the fixture is compiled from a scratch folder there.
+fx="$PWD/.replay-fixture-$$"; mkdir -p "$fx"; cp "$FIXTURE" "$fx/ReplayFixture.lean"
+lake env lean -o "$tmp/ReplayFixture.olean" "$fx/ReplayFixture.lean"; rm -rf "$fx"
+if lake env bash -c 'LEAN_PATH="$1:$LEAN_PATH" leanchecker ReplayFixture' _ "$tmp" > "$OUT/control.log" 2>&1; then
+  stop "NEGATIVE CONTROL ACCEPTED: leanchecker accepted a theorem the kernel never checked; nothing below would mean anything"
+fi
+grep -q "ReplayFixture.unchecked" "$OUT/control.log" || stop "negative control failed for another reason (see control.log)"
+log "negative control rejected (ReplayFixture.unchecked), as it must be"
+
+# 2. Targets: the modules of the given sources. leanchecker replays a module with every module under its name, so a parent
+#    is replayed again with its children: repeated work, never a gap.
+for s in "$@"; do [ -d "$s" ] || [ -f "$s" ] || stop "no such source: $s"; done   # here, not in the pipeline's subshell
+for s in "$@"; do
+  if [ -d "$s" ]; then find "$s" -name '*.lean' -not -path '*/.lake/*'; else echo "$s"; fi
+done | sed 's#^\./##' | { r=${SRCROOT#./}; r=${r%/}; if [ "$r" = . ] || [ -z "$r" ]; then cat; else awk -v p="$r/" 'index($0,p)==1{$0=substr($0,length(p)+1)} {print}'; fi; } \
+  | sed 's/\.lean$//; s#/#.#g' | LC_ALL=C sort -u > "$OUT/targets.txt"
+n=$(wc -l < "$OUT/targets.txt" | tr -d ' '); [ "$n" -gt 0 ] || stop "no modules found in: $*"
+# Every requested module must itself be built, all its parts included: `lake build --no-build` checks only the default
+# targets, and leanchecker on an unbuilt parent quietly replays only its built children (review on #112).
+tr '\n' '\0' < "$OUT/targets.txt" | xargs -0 -n 200 bash -c 'a=(); for m; do a+=("+$m:olean"); done; lake build --no-build "${a[@]}" 2>&1 | sed "s/^/  /"; exit "${PIPESTATUS[0]}"' _ \
+  > "$OUT/targets-build.log" 2>&1 \
+  || stop "a requested module is not built, or not all its parts are (lake build --no-build +Module:olean, see targets-build.log)"
+log "replaying $n modules, $JOBS at a time, budget $BUDGET s each (targets sha256 $(sha "$OUT/targets.txt" | cut -c1-16))"
+
+one() { # $1 module, $2 pass label -> one TSV line: module outcome seconds exit pass
+  local m=$1 b=$SECONDS s=0
+  timeout "$BUDGET" leanchecker "$m" > /dev/null 2> "$tmp/err.$2.$m" || s=$?
+  local o=replayed
+  if [ $s -eq 124 ]; then o=over_budget
+  elif [ $s -ge 128 ] || grep -q "dumped core" "$tmp/err.$2.$m"; then o=crashed
+  elif [ $s -ne 0 ]; then o=failed; fi
+  [ $s -ne 0 ] && head -c 400 "$tmp/err.$2.$m" | tr '\n\t' '  ' | sed "s/^/$m [$2] /" >> "$OUT/errors.txt" && echo >> "$OUT/errors.txt"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$m" "$o" "$((SECONDS-b))" "$s" "$2"
+}
+export -f one; export BUDGET tmp OUT
+start=$SECONDS
+tr '\n' '\0' < "$OUT/targets.txt" | LEAN_NUM_THREADS=1 lake env xargs -0 -P "$JOBS" -I{} bash -c 'one "$1" parallel' _ {} > "$OUT/pass1.tsv" || true
+# 3. Anything that did not replay runs again alone: separates a real rejection from a crash or a busy machine.
+awk -F'\t' '$2!="replayed"{print $1}' "$OUT/pass1.tsv" > "$tmp/again"
+: > "$OUT/pass2.tsv"
+if [ -s "$tmp/again" ]; then
+  log "$(wc -l < "$tmp/again" | tr -d ' ') modules did not replay in the parallel pass; running each again alone"
+  tr '\n' '\0' < "$tmp/again" | LEAN_NUM_THREADS=1 lake env xargs -0 -P 1 -I{} bash -c 'one "$1" alone' _ {} > "$OUT/pass2.tsv" || true
+fi
+# 4. Optional second checker, only for modules that crashed alone (a crash decides nothing; a checker that runs may).
+FB_USED=no
+if [ -n "${REPLAY_FALLBACK:-}" ] && awk -F'\t' '$2=="crashed"' "$OUT/pass2.tsv" | grep -q .; then
+  fbin=${REPLAY_FALLBACK%% *}   # the checker: the first word of the template
+  echo "fallback: $REPLAY_FALLBACK; $fbin sha256 $(sha "$fbin" 2>/dev/null || echo unreadable)" >> "$OUT/identity.txt"
+  fs=0; lake env bash -c 'export LEAN_PATH="$1:$LEAN_PATH"; eval "${2//\{\}/ReplayFixture}"' _ "$tmp" "$REPLAY_FALLBACK" > "$OUT/fallback-control.log" 2>&1 || fs=$?
+  if [ $fs -ne 0 ] && grep -q "ReplayFixture" "$OUT/fallback-control.log"; then
+    FB_USED=yes; log "fallback checker rejects the negative control; using it for the modules that crashed"
+    for m in $(awk -F'\t' '$2=="crashed"{print $1}' "$OUT/pass2.tsv"); do
+      b=$SECONDS; s=0; LEAN_NUM_THREADS=1 timeout "$BUDGET" lake env bash -c 'eval "${1//\{\}/$2}"' _ "$REPLAY_FALLBACK" "$m" > /dev/null 2> "$tmp/fb.$m" || s=$?
+      if [ $s -eq 0 ]; then o=fallback_replayed; elif [ $s -eq 124 ]; then o=over_budget; elif [ $s -ge 128 ]; then o=crashed; else o=fallback_failed; fi
+      [ $s -ne 0 ] && head -c 400 "$tmp/fb.$m" | tr '\n\t' '  ' | sed "s/^/$m [fallback] /" >> "$OUT/errors.txt" && echo >> "$OUT/errors.txt"
+      printf '%s\t%s\t%s\t%s\t%s\n' "$m" "$o" "$((SECONDS-b))" "$s" fallback >> "$OUT/pass3.tsv"
+    done
+  else
+    log "FALLBACK NOT USED: it did not reject the negative control (exit $fs); crashed modules stay crashed"
+  fi
+fi
+[ -f "$OUT/pass3.tsv" ] || : > "$OUT/pass3.tsv"   # this run's file only: cleared at start
+# Final table: the alone result overrides the parallel one, and a fallback result overrides a crash.
+awk -F'\t' -v p2="$OUT/pass2.tsv" -v p3="$OUT/pass3.tsv" 'BEGIN{while((getline l < p2)>0){split(l,a,"\t"); alone[a[1]]=l}; while((getline l < p3)>0){split(l,a,"\t"); alone[a[1]]=l}} {print ($1 in alone) ? alone[$1] : $0}' "$OUT/pass1.tsv" | LC_ALL=C sort > "$OUT/results.tsv"
+# Exactly one final row per requested target, and no row for anything else (review on #112: names must not merge).
+cut -f1 "$OUT/results.tsv" | LC_ALL=C sort > "$tmp/got"
+[ -z "$(uniq -d "$tmp/got")" ] && cmp -s "$tmp/got" "$OUT/targets.txt" \
+  || stop "the result rows do not match the requested targets one to one (names merged or a module missing a row)"
+count() { awk -F'\t' -v o="$1" '$2==o' "$OUT/results.tsv" | wc -l | tr -d ' '; }
+R=$(( $(count replayed) + $(count fallback_replayed) )); RF=$(count fallback_replayed); F=$(( $(count failed) + $(count fallback_failed) )); B=$(count over_budget); C=$(count crashed); T=$(wc -l < "$OUT/results.tsv" | tr -d ' ')
+if [ "$T" -ne "$n" ]; then V=UNVERIFIABLE; X=2; elif [ "$F" -gt 0 ]; then V=verified-bad; X=1; elif [ "$B" -gt 0 ] || [ "$C" -gt 0 ]; then V=UNVERIFIABLE; X=2; else V=verified-good; X=0; fi
+cat > "$OUT/summary.json" <<EOF
+{"tool":"recompute-kit/bin/lean-kernel-replay","verdict":"$V","modules":$n,"replayed":$R,"replayed_by_fallback":$RF,"fallback_used":"$FB_USED","failed":$F,"over_budget":$B,"crashed_not_checked":$C,
+ "negative_control":"rejected","budget_s":$BUDGET,"jobs":$JOBS,"seconds":$((SECONDS-start)),
+ "targets_sha256":"$(sha "$OUT/targets.txt")","results_sha256":"$(sha "$OUT/results.tsv")","identity_sha256":"$(sha "$OUT/identity.txt")"}
+EOF
+DONE=yes
+log "verdict $V: $R replayed ($RF by the fallback checker), $F failed, $B over budget, $C crashed (not checked), of $n; $((SECONDS-start)) s. Records in $OUT"
+exit $X

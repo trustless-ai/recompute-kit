@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# bin/lean-kernel-crosscheck: check the declarations of a built Lean project with kernels other than Lean's: nanoda and
+# con-leche, as shipped in the Lean 4.35.0 release. Each kernel gets its own controls and its own verdict; the verdicts are
+# never added together, and none of them is leanchecker's (bin/lean-kernel-replay gives that one).
+# CC0-1.0. Echo-Merlini. The approach follows tools/lean/kernels.py of anthropics/crypto-notes (MIT/CC0): Lean's own
+# exporter, compiled with the project's Lean, writes the declarations with all they rely on, and each kernel checks the
+# export from scratch after planted faults.
+#
+# Usage (from the project root, after `lake build`):
+#   bin/lean-kernel-crosscheck SRC [SRC...]   SRC = a source folder or .lean file, relative to the project root
+# Environment:
+#   XK_RELEASE=        required: the unpacked Lean 4.35.0 release (bin/nanoda_bin, bin/con-leche, and the exporter's
+#                      source src/lean/LeanExport/Basic.lean). Check its archive against the sha256 GitHub publishes.
+#   XK_KERNELS="nanoda con-leche"
+#   XK_BUDGET=3600     seconds for one kernel over the whole export (killed after that: over_budget, never rejected)
+#   XK_THREADS=4       con-leche's threads (nanoda runs on one: deeper terms overflow its smaller thread stacks)
+#   XK_OUT=./kernel-crosscheck-out
+#   XK_SRCROOT=.       the folder module names start from (Lake's srcDir), if it isn't the project root
+#   XK_FIXTURE=<kit>/tools/lean-kernel-replay/ReplayFixture.lean   the planted fault (a theorem of type False)
+#
+# Controls, per kernel, before the project: the planted fault must be REJECTED (exit status not 0, not a crash, not a
+# timeout), and a small correct module must be ACCEPTED. A kernel that fails either is not used: its verdict is
+# UNVERIFIABLE, and the reason is recorded.
+# Outcome per kernel over the project (results.tsv): accepted | rejected | over_budget | crashed | not_used.
+# Verdict per kernel, the kit's tri-state: verified-good (controls right, export accepted), verified-bad (controls
+# right, export rejected), UNVERIFIABLE (otherwise). nanoda signals a refusal by a panic in its type checker (exit 101);
+# that counts as rejected, with the panic in errors.txt. Only a signal or a timeout is crashed / over_budget. Exit code: 1 if any kernel says verified-bad, else 2 if any says
+# UNVERIFIABLE, else 0. summary.json carries each kernel's verdict separately.
+# Not covered: unsafe and partial declarations (the exporter leaves them out, as lean4export does by default); axioms
+# are listed in axioms.txt and passed to nanoda as permitted, so a project's own axioms are reported, not judged.
+set -euo pipefail
+[ $# -ge 1 ] || { sed -n '2,32p' "$0"; exit 2; }
+KERNELS=${XK_KERNELS:-nanoda con-leche}; BUDGET=${XK_BUDGET:-3600}; THREADS=${XK_THREADS:-4}
+OUT=${XK_OUT:-./kernel-crosscheck-out}; SRCROOT=${XK_SRCROOT:-.}; REL=${XK_RELEASE:-}
+HERE=$(cd "$(dirname "$0")" && pwd); FIXTURE=${XK_FIXTURE:-$HERE/../tools/lean-kernel-replay/ReplayFixture.lean}
+EXPORT_SRC=$HERE/../tools/lean-kernel-crosscheck/Export.lean
+mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd); tmp=$(mktemp -d)
+# Every run starts clean: a file left by an earlier run in the same XK_OUT must never count.
+RUNFILES="steps.txt identity.txt exporter-build.log targets.txt targets-build.log export.log axioms.txt results.tsv errors.txt summary.json skipped.txt"
+for f in $RUNFILES; do rm -f "$OUT/$f"; done; rm -f "$OUT"/control-*.log "$OUT"/kernel-*.log
+DONE=no
+finish() {  # any exit before the final verdict writes a CURRENT UNVERIFIABLE summary
+  local x=$?; rm -rf "$tmp" "$PWD/.crosscheck-fixture-$$"
+  if [ "$DONE" != yes ]; then
+    printf '{"tool":"recompute-kit/bin/lean-kernel-crosscheck","verdict":"UNVERIFIABLE","reason":"%s","exit":%s}\n' "${WHY:-stopped before a verdict}" "$x" > "$OUT/summary.json"
+    [ "$x" -eq 0 ] && x=2
+  fi
+  exit "$x"
+}
+trap finish EXIT
+log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$OUT/steps.txt"; }
+stop() { WHY=$1; log "$1"; exit 2; }
+[ -f lakefile.lean ] || [ -f lakefile.toml ] || stop "run from a Lean project root (no lakefile here)"
+[ -f "$FIXTURE" ] || stop "planted-fault fixture not found: $FIXTURE"
+[ -f "$EXPORT_SRC" ] || stop "the kit's Export.lean not found: $EXPORT_SRC"
+[ -n "$REL" ] && [ -f "$REL/src/lean/LeanExport/Basic.lean" ] || stop "XK_RELEASE must name the unpacked Lean 4.35.0 release (no src/lean/LeanExport/Basic.lean)"
+REL=$(cd "$REL" && pwd)
+for k in $KERNELS; do case $k in nanoda) b=$REL/bin/nanoda_bin ;; con-leche) b=$REL/bin/con-leche ;; *) stop "unknown kernel: $k (nanoda, con-leche)" ;; esac
+  [ -x "$b" ] || stop "kernel $k not found in the release: $b"; done
+command -v python3 > /dev/null || stop "python3 is needed to read the export"
+if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -d' ' -f1; }; else sha() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
+kbin() { [ "$1" = nanoda ] && echo "$REL/bin/nanoda_bin" || echo "$REL/bin/con-leche"; }
+
+# 0. What is being checked, with what. A project that isn't built is not checked.
+lake build --no-build > /dev/null 2>&1 || stop "the project is not built (lake build --no-build failed): run lake build first"
+{ echo "lean: $(lake env lean --version)"
+  echo "project: $(git rev-parse --verify -q HEAD 2>/dev/null || echo 'no commit') status-lines $(git status --short 2>/dev/null | wc -l | tr -d ' ')"
+  echo "release: $REL ($("$REL/bin/lean" --version 2>/dev/null | head -1 || echo '?'))"
+  echo "exporter source LeanExport/Basic.lean sha256 $(sha "$REL/src/lean/LeanExport/Basic.lean"); Export.lean sha256 $(sha "$EXPORT_SRC")"
+  for k in $KERNELS; do echo "kernel $k: $(kbin $k) sha256 $(sha "$(kbin $k)")"; done
+  echo "budget ${BUDGET}s threads $THREADS"; } > "$OUT/identity.txt"
+log "$(tr '\n' ';' < "$OUT/identity.txt")"
+
+# 1. The exporter, compiled with the project's Lean (the release's own leanexport reads only Lean 4.35 files).
+xp=$tmp/xp; mkdir -p "$xp/LeanExport"; cp "$REL/src/lean/LeanExport/Basic.lean" "$xp/LeanExport/Basic.lean"; cp "$EXPORT_SRC" "$xp/Export.lean"
+lake env bash -c 'cd "$1" && export LEAN_PATH="$1" &&
+  lean -R "$1" -o LeanExport/Basic.olean -c LeanExport/Basic.c LeanExport/Basic.lean &&
+  lean -R "$1" -o Export.olean -c Export.c Export.lean &&
+  leanc -O2 -rdynamic -o export LeanExport/Basic.c Export.c' _ "$xp" > "$OUT/exporter-build.log" 2>&1 \
+  || stop "the exporter does not build with this project's Lean (see exporter-build.log)"
+echo "exporter: built with the project's Lean, sha256 $(sha "$xp/export")" >> "$OUT/identity.txt"
+exp() { lake env bash -c 'export LEAN_PATH="$1:$LEAN_PATH"; shift; exec "$@"' _ "$@"; }   # exp EXTRA_PATH exporter MODULE…
+
+# A kernel over one export: prints "outcome seconds exit". $1 kernel, $2 export file, $3 permitted axioms (JSON list), $4 log
+run_kernel() {
+  local k=$1 f=$2 ax=$3 lg=$4 b=$SECONDS s=0 o
+  if [ "$k" = nanoda ]; then
+    python3 -c 'import json,sys; json.dump(dict(export_file_path=sys.argv[1], use_stdin=False, num_threads=1, print_success_message=True,
+      print_axioms=False, permitted_axioms=json.loads(sys.argv[2]), unpermitted_axiom_hard_error=True, nat_extension=True,
+      string_extension=True), open(sys.argv[1] + ".nanoda", "w"))' "$f" "$ax"
+    timeout "$BUDGET" "$(kbin nanoda)" "$f.nanoda" > "$lg" 2>&1 || s=$?
+  else
+    timeout "$BUDGET" "$(kbin con-leche)" --verified "--jobs=$THREADS" "$f" > "$lg" 2>&1 || s=$?
+  fi
+  # nanoda reports a failed check as a Rust panic (exit 101, e.g. "assertion failed: self.def_eq(u, v)" in src/tc.rs);
+  # that is its refusal, as for kernels.py of crypto-notes. A signal (a stack overflow aborts) or a timeout decides nothing.
+  if [ $s -eq 0 ]; then o=accepted; elif [ $s -eq 124 ]; then o=over_budget
+  elif [ $s -ge 128 ] || grep -qi "dumped core\|has overflowed its stack" "$lg"; then o=crashed; else o=rejected; fi
+  echo "$o $((SECONDS-b)) $s"
+}
+
+# 2. Controls: a planted fault (a theorem of type False, never kernel-checked) and a small correct module.
+fx="$PWD/.crosscheck-fixture-$$"; mkdir -p "$fx" "$tmp/fx"; cp "$FIXTURE" "$fx/ReplayFixture.lean"
+cat > "$fx/CrosscheckGood.lean" <<'EOF'
+inductive CrosscheckGood.Two | a | b
+def CrosscheckGood.swap : CrosscheckGood.Two → CrosscheckGood.Two | .a => .b | .b => .a
+theorem CrosscheckGood.swap_swap (x : CrosscheckGood.Two) : CrosscheckGood.swap (CrosscheckGood.swap x) = x := by cases x <;> rfl
+theorem CrosscheckGood.arith : 2 ^ 10 = 1024 := rfl
+EOF
+for m in ReplayFixture CrosscheckGood; do lake env lean -o "$tmp/fx/$m.olean" "$fx/$m.lean" || stop "a control fixture did not compile: $m"; done; rm -rf "$fx"
+exp "$tmp/fx" "$xp/export" ReplayFixture > "$tmp/bad.ndjson" 2> "$OUT/control-export-bad.log" || stop "the exporter failed on the planted fault (see control-export-bad.log)"
+exp "$tmp/fx" "$xp/export" CrosscheckGood > "$tmp/good.ndjson" 2> "$OUT/control-export-good.log" || stop "the exporter failed on the good control (see control-export-good.log)"
+grep -q '"unchecked"' "$tmp/bad.ndjson" || stop "the planted fault is not in its export: the controls would mean nothing"
+STD='["propext","Classical.choice","Quot.sound"]'
+USED=""; declare -A WHYNOT
+for k in $KERNELS; do
+  read -r ob _ eb < <(run_kernel "$k" "$tmp/bad.ndjson" "$STD" "$OUT/control-$k-fault.log")
+  read -r og _ eg < <(run_kernel "$k" "$tmp/good.ndjson" "$STD" "$OUT/control-$k-good.log")
+  if [ "$ob" != rejected ]; then WHYNOT[$k]="planted fault came out $ob (exit $eb), not rejected"
+  elif [ "$og" != accepted ]; then WHYNOT[$k]="correct control came out $og (exit $eg), not accepted"
+  else USED="$USED $k"; log "$k: planted fault rejected, correct control accepted"; continue; fi
+  log "KERNEL $k NOT USED: ${WHYNOT[$k]}"
+done
+
+# 3. Targets: the modules of the given sources, each built (as in bin/lean-kernel-replay).
+for s in "$@"; do [ -d "$s" ] || [ -f "$s" ] || stop "no such source: $s"; done
+# A file or folder whose name starts with a dot (macOS ._ sidecars, editor backups) is no module: it is left out and
+# listed in skipped.txt, never silently.
+for s in "$@"; do
+  if [ -d "$s" ]; then find "$s" -name '*.lean' -not -path '*/.lake/*'; else echo "$s"; fi
+done | sed 's#^\./##' > "$tmp/srcfiles"
+grep -E '(^|/)\.' "$tmp/srcfiles" > "$OUT/skipped.txt" || true
+[ -s "$OUT/skipped.txt" ] && log "skipped $(wc -l < "$OUT/skipped.txt" | tr -d ' ') file(s) whose name starts with a dot (see skipped.txt)"
+grep -vE '(^|/)\.' "$tmp/srcfiles" | { r=${SRCROOT#./}; r=${r%/}; if [ "$r" = . ] || [ -z "$r" ]; then cat; else awk -v p="$r/" 'index($0,p)==1{$0=substr($0,length(p)+1)} {print}'; fi; } \
+  | sed 's/\.lean$//; s#/#.#g' | LC_ALL=C sort -u > "$OUT/targets.txt"
+n=$(wc -l < "$OUT/targets.txt" | tr -d ' '); [ "$n" -gt 0 ] || stop "no modules found in: $*"
+tr '\n' '\0' < "$OUT/targets.txt" | xargs -0 -n 200 bash -c 'a=(); for m; do a+=("+$m:olean"); done; lake build --no-build "${a[@]}" 2>&1 | sed "s/^/  /"; exit "${PIPESTATUS[0]}"' _ \
+  > "$OUT/targets-build.log" 2>&1 || stop "a requested module is not built (lake build --no-build +Module:olean, see targets-build.log)"
+
+# 4. One export of every declaration of the targets, with all they rely on.
+start=$SECONDS
+xargs -a "$OUT/targets.txt" bash -c 'lake env "$0" "$@"' "$xp/export" > "$tmp/project.ndjson" 2> "$OUT/export.log" || stop "the exporter failed on the project (see export.log)"
+EXPORT_SHA=$(sha "$tmp/project.ndjson"); EXPORT_BYTES=$(wc -c < "$tmp/project.ndjson" | tr -d ' ')
+python3 - "$tmp/project.ndjson" > "$OUT/axioms.txt" <<'PY'
+import json, sys
+names = {0: ""}
+for line in open(sys.argv[1], encoding="utf-8"):
+    if line.startswith('{"in"'):
+        r = json.loads(line); n = r.get("str") or r.get("num")
+        part = n.get("str", n.get("i")); pre = names[n["pre"]]
+        names[r["in"]] = f"{pre}.{part}" if pre else str(part)
+    elif line.startswith('{"axiom"'):
+        print(names[json.loads(line)["axiom"]["name"]])
+PY
+AX=$(python3 -c 'import json,sys; print(json.dumps(sorted(set(l.strip() for l in open(sys.argv[1]) if l.strip()))))' "$OUT/axioms.txt")
+log "export: $n modules, $EXPORT_BYTES bytes, sha256 ${EXPORT_SHA:0:16}; axioms in it: $AX"
+
+# 5. Each kernel that passed its controls, over the export.
+: > "$OUT/results.tsv"
+for k in $KERNELS; do
+  if [[ " $USED " == *" $k "* ]]; then
+    read -r o t e < <(run_kernel "$k" "$tmp/project.ndjson" "$AX" "$OUT/kernel-$k.log")
+    [ "$o" != accepted ] && { tail -c 600 "$OUT/kernel-$k.log" | tr '\n\t' '  ' | sed "s/^/$k: /"; echo; } >> "$OUT/errors.txt"
+  else o=not_used t=0 e=-; fi
+  printf '%s\t%s\t%s\t%s\n' "$k" "$o" "$t" "$e" >> "$OUT/results.tsv"
+  log "$k: $o (${t} s, exit $e)"
+done
+[ -f "$OUT/errors.txt" ] || : > "$OUT/errors.txt"
+
+# 6. Verdicts, one per kernel.
+X=0; KJ=""
+while IFS=$'\t' read -r k o t e; do
+  case $o in accepted) v=verified-good ;; rejected) v=verified-bad ;; *) v=UNVERIFIABLE ;; esac
+  [ "$v" = verified-bad ] && X=1; [ "$v" = UNVERIFIABLE ] && [ $X -eq 0 ] && X=2
+  why=${WHYNOT[$k]:-}
+  KJ="$KJ${KJ:+,}\"$k\":{\"verdict\":\"$v\",\"outcome\":\"$o\",\"seconds\":$t,\"exit\":\"$e\",\"not_used_because\":\"$why\"}"
+done < "$OUT/results.tsv"
+cat > "$OUT/summary.json" <<EOF
+{"tool":"recompute-kit/bin/lean-kernel-crosscheck","kernels":{$KJ},"modules":$n,
+ "export_sha256":"$EXPORT_SHA","export_bytes":$EXPORT_BYTES,"axioms":$AX,"budget_s":$BUDGET,"seconds":$((SECONDS-start)),
+ "targets_sha256":"$(sha "$OUT/targets.txt")","results_sha256":"$(sha "$OUT/results.tsv")","identity_sha256":"$(sha "$OUT/identity.txt")"}
+EOF
+DONE=yes
+log "verdicts, one per kernel (not added together): $(awk -F'\t' '{printf "%s %s; ", $1, $2}' "$OUT/results.tsv")exit $X. Records in $OUT"
+exit $X
