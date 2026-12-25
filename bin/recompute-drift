@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""recompute-drift: do our pins still agree with upstream?
+
+  bin/recompute-drift PINS.json [--json REPORT] [--timeout SECONDS]
+
+For each pinned upstream in PINS.json, look at its current value and say UNCHANGED, CHANGED or UNREACHABLE.
+UNREACHABLE is its own state: a pin that could not be looked at is never reported as unchanged.
+
+What it does not establish: whether a change matters (a new commit on a branch may touch nothing you depend on), or
+that the pinned value was right in the first place. It compares what is upstream now with what you wrote down; it does
+not build, run or verify anything it fetches.
+
+PINS.json is a list of pins, each with a "name" and one kind:
+  {"name": "...", "kind": "git-ref", "repo": "https://github.com/o/r", "ref": "main", "expect": "<full commit sha>"}
+      the ref must still point at that commit (git ls-remote; no API, no token)
+  {"name": "...", "kind": "url", "url": "https://...", "expect_sha256": "<hex>"}
+      the file at the URL must still have that SHA-256
+  {"name": "...", "kind": "url", "url": "https://...", "regex": "<pattern with one group>", "expect": "<value>"}
+      the first match of the pattern in the file must still give that value; a file whose pattern no longer matches is
+      CHANGED (pattern_missing), not unreachable: we could look, and what we pinned is gone
+Optional per pin: "why" (free text, carried into the report).
+
+States and why:
+  UNCHANGED    looked, and the current value equals the pin
+  CHANGED      looked, and the current value differs (both values reported), or the pinned pattern is gone
+  UNREACHABLE  could not look: network error, HTTP error, timeout, unknown ref, git missing, or a short ref name held by
+               both a branch and a tag at different commits (pin the full refs/heads/ or refs/tags/ name). Never counted as
+               unchanged.
+
+Exit codes (the kit's tri-state): 0 every pin UNCHANGED · 1 at least one CHANGED · 2 none changed but at least one
+UNREACHABLE · 64 usage error or a malformed pins file. Every pin is reported whatever the exit code.
+CC0-1.0. Echo-Merlini.
+"""
+import hashlib, json, os, re, subprocess, sys, urllib.request, urllib.error
+
+KINDS = ("git-ref", "url")
+
+def load(path):
+    pins = json.load(open(path))
+    if not isinstance(pins, list) or not pins: raise ValueError("the pins file must be a non-empty list")
+    names = set()
+    for i, p in enumerate(pins):
+        if not isinstance(p, dict) or not p.get("name"): raise ValueError(f"pin {i}: needs a name")
+        if p["name"] in names: raise ValueError(f"pin {i}: duplicate name {p['name']!r}")
+        names.add(p["name"])
+        k = p.get("kind")
+        if k not in KINDS: raise ValueError(f"pin {p['name']!r}: kind must be one of {KINDS}")
+        if k == "git-ref" and not (p.get("repo") and p.get("ref") and re.fullmatch(r"[0-9a-f]{40}", str(p.get("expect", "")))):
+            raise ValueError(f"pin {p['name']!r}: git-ref needs repo, ref and a full 40-hex expect")
+        if k == "url":
+            if not p.get("url"): raise ValueError(f"pin {p['name']!r}: url needs url")
+            has_sha, has_re = "expect_sha256" in p, "regex" in p
+            if has_sha == has_re: raise ValueError(f"pin {p['name']!r}: url needs exactly one of expect_sha256 or regex+expect")
+            if has_sha and not re.fullmatch(r"[0-9a-f]{64}", str(p["expect_sha256"])):
+                raise ValueError(f"pin {p['name']!r}: expect_sha256 must be 64 lowercase hex")
+            if has_re:
+                if "expect" not in p: raise ValueError(f"pin {p['name']!r}: regex needs expect")
+                if re.compile(p["regex"]).groups != 1: raise ValueError(f"pin {p['name']!r}: regex needs exactly one group")
+    return pins
+
+def fetch(url, timeout):
+    req = urllib.request.Request(url, headers={"User-Agent": "recompute-kit/recompute-drift"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+def check(p, timeout):
+    r = {"name": p["name"], "kind": p["kind"], "why": p.get("why")}
+    try:
+        if p["kind"] == "git-ref":
+            r.update(repo=p["repo"], ref=p["ref"], expected=p["expect"])
+            # exact ref names only: refs/heads/<ref>, refs/tags/<ref>, or <ref> itself when it is a full name. An annotated
+            # tag's own row names the tag object, so its peeled row (^{}, the commit) is asked for explicitly and preferred
+            # (review on #114: a plain query for the tag returned only the tag object, which read as CHANGED).
+            ref = p["ref"]
+            tag = ref if ref.startswith("refs/tags/") else None if ref.startswith("refs/") else f"refs/tags/{ref}"
+            head = None if ref.startswith("refs/") else f"refs/heads/{ref}"
+            names = [n for n in (ref, head, tag, tag and tag + "^{}") if n]
+            out = subprocess.run(["git", "ls-remote", "--", p["repo"], *dict.fromkeys(names)], capture_output=True, text=True,
+                                 timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            if out.returncode != 0:
+                return {**r, "state": "UNREACHABLE", "reason": "git ls-remote failed: " + (out.stderr.strip().splitlines() or ["?"])[-1][:200]}
+            rows = [l.split("\t") for l in out.stdout.splitlines() if "\t" in l]
+            hits = {name: sha for sha, name in rows if name in names}
+            tag_commit = tag and (hits.get(tag + "^{}") or hits.get(tag))   # a tag by the commit it names, either tag type
+            head_commit = head and hits.get(head)
+            # a short name held by both a branch and a tag that point at different commits has no single answer, whatever
+            # the tag type: ask for a qualified ref instead of picking one (review on #114).
+            if tag_commit and head_commit and tag_commit != head_commit:
+                return {**r, "state": "UNREACHABLE", "current": None, "candidates": {head: head_commit, tag: tag_commit},
+                        "reason": f"ambiguous: {p['ref']!r} names both a branch and a tag at different commits; pin refs/heads/{p['ref']} or refs/tags/{p['ref']}"}
+            cur = tag_commit or head_commit or hits.get(ref)
+            if not cur: return {**r, "state": "UNREACHABLE", "reason": f"no ref named {p['ref']!r} upstream"}
+            r["current"] = cur
+            return {**r, "state": "UNCHANGED" if cur == p["expect"] else "CHANGED", "reason": "same commit" if cur == p["expect"] else "the ref points at another commit"}
+        r["url"] = p["url"]
+        data = fetch(p["url"], timeout)
+        if "expect_sha256" in p:
+            cur = hashlib.sha256(data).hexdigest(); r.update(expected=p["expect_sha256"], current=cur)
+            return {**r, "state": "UNCHANGED" if cur == p["expect_sha256"] else "CHANGED",
+                    "reason": "same SHA-256" if cur == p["expect_sha256"] else "the file's SHA-256 differs"}
+        m = re.search(p["regex"], data.decode("utf-8", "replace"), re.M)
+        r.update(expected=p["expect"], regex=p["regex"])
+        if not m: return {**r, "state": "CHANGED", "current": None, "reason": "pattern_missing: the pinned pattern no longer matches the file"}
+        r["current"] = m.group(1)
+        return {**r, "state": "UNCHANGED" if m.group(1) == p["expect"] else "CHANGED",
+                "reason": "same value" if m.group(1) == p["expect"] else "the pinned value differs"}
+    except urllib.error.HTTPError as e:
+        return {**r, "state": "UNREACHABLE", "reason": f"HTTP {e.code}"}
+    except FileNotFoundError as e:   # git itself missing: we could not look
+        return {**r, "state": "UNREACHABLE", "reason": f"cannot run: {e}"[:200]}
+    except (urllib.error.URLError, TimeoutError, OSError, subprocess.TimeoutExpired) as e:
+        return {**r, "state": "UNREACHABLE", "reason": f"{type(e).__name__}: {getattr(e, 'reason', e)}"[:200]}
+
+def main(argv):
+    pins_path, report, timeout, i = None, None, 30.0, 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--json" and i + 1 < len(argv): report = argv[i + 1]; i += 1
+        elif a == "--timeout" and i + 1 < len(argv): timeout = float(argv[i + 1]); i += 1
+        elif a.startswith("-") or pins_path: print(__doc__.split("\n\n")[0]); return 64
+        else: pins_path = a
+        i += 1
+    if not pins_path: print(__doc__.split("\n\n")[0]); return 64
+    if report:
+        try: open(report, "w").close()   # never leave an earlier report behind if this run stops early
+        except OSError: pass
+    try: pins = load(pins_path)
+    except (OSError, ValueError, json.JSONDecodeError, re.error) as e:
+        print(f"usage error: {e}", file=sys.stderr)
+        if report: json.dump({"tool": "recompute-kit/bin/recompute-drift", "verdict": "usage error", "error": str(e)}, open(report, "w"))
+        return 64
+    results = [check(p, timeout) for p in pins]
+    n = {s: sum(r["state"] == s for r in results) for s in ("UNCHANGED", "CHANGED", "UNREACHABLE")}
+    verdict, code = ("CHANGED", 1) if n["CHANGED"] else (("UNREACHABLE", 2) if n["UNREACHABLE"] else ("UNCHANGED", 0))
+    for r in results:
+        extra = f"  {r.get('expected', '')[:16]} -> {(r.get('current') or '—')[:16]}" if r["state"] == "CHANGED" else ""
+        print(f"{r['state']:<11} {r['name']}: {r['reason']}{extra}")
+    print(f"{verdict}: {n['UNCHANGED']} unchanged, {n['CHANGED']} changed, {n['UNREACHABLE']} unreachable, of {len(results)}")
+    if report:
+        json.dump({"tool": "recompute-kit/bin/recompute-drift", "verdict": verdict, "counts": n, "pins": results},
+                  open(report, "w"), indent=1)
+    return code
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

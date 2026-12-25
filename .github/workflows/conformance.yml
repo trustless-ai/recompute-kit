@@ -95,6 +95,11 @@ jobs:
       # descriptor silently invalidates the document that quotes the old digest. Offline on purpose:
       # CI must not go red because a public RPC rate-limited us, and a network failure must not be
       # able to look like a stale document. On-chain facts are declared with where to check them.
+      # recompute-drift: offline (a local HTTP server and git repo stand in for upstream). The point is that UNREACHABLE
+      # can never read as UNCHANGED, so a network failure in CI cannot make a stale pin look current.
+      - name: recompute-drift — every state for the right reason, unreachable never unchanged
+        run: python3 tools/test_recompute_drift.py
+
       - name: Documented identifiers — every hash and address in a .md must be accounted for
         run: python3 tools/test_documented_identifiers.py
 

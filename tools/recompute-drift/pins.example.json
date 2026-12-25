@@ -1,0 +1,19 @@
+[
+  {"name": "EthLib SOUNDNESS.md cites the replay records at a fixed revision", "kind": "url",
+   "url": "https://raw.githubusercontent.com/ethereum/EthLib/master/SOUNDNESS.md",
+   "regex": "lean-proof-replays/tree/([0-9a-f]{40})", "expect": "ffe97bf50c4e8f7eb4d4af3427db001184ab7efc",
+   "why": "ethereum/EthLib#7084 pins the dataset revision; a change means the citation moved"},
+  {"name": "FlashProve main is the release we re-checked (0.20.0)", "kind": "git-ref",
+   "repo": "https://github.com/anthropics/FlashProve", "ref": "main", "expect": "c0b901329435f3060a9b98720529ef1d5575ae69",
+   "why": "a new commit means our FlashProve 2 re-check describes an older tree"},
+  {"name": "leanVM KernelReplay.lean on main is the file we pin (1dc25498)", "kind": "url",
+   "url": "https://raw.githubusercontent.com/leanEthereum/leanVM/main/formal/tools/KernelReplay.lean",
+   "expect_sha256": "718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc",
+   "why": "lean-replay-watch and lean-kernel-replay's fallback use this file at a pinned commit"},
+  {"name": "lean-sphincs main is the commit the watcher last replayed", "kind": "git-ref",
+   "repo": "https://github.com/ethereum/lean-sphincs", "ref": "main", "expect": "c0a5af086346aa7d3a4179025714fd751bd46be4",
+   "why": "lean-replay-watch, first run 22 Dec 2026"},
+  {"name": "Rattle main is the commit we replayed (3237c149)", "kind": "git-ref",
+   "repo": "https://github.com/anthropics/rattle", "ref": "main", "expect": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+   "why": "the Deucalion Rattle replays and rattle#1542 refer to this commit"}
+]
