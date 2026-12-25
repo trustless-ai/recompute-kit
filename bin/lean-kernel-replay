@@ -11,19 +11,21 @@
 #   REPLAY_OUT=./kernel-replay-out
 #   REPLAY_FIXTURE=<kit>/tools/lean-kernel-replay/ReplayFixture.lean
 #   REPLAY_SRCROOT=.   the folder module names start from (Lake's srcDir), if it isn't the project root
-#   REPLAY_FALLBACK=   optional: a second checker for modules leanchecker CRASHED on alone, as a command in which {}
+#   REPLAY_FALLBACK=   optional: a second checker for modules leanchecker CRASHED or hit a LIMIT on alone, as a command in which {}
 #                      is the module and $LEAN_PATH the project's search path, e.g.
 #                      '/path/kernel-replay replay "$LEAN_PATH" {}' (leanVM's single-module KernelReplay.lean, compiled).
 #                      It must reject the negative control too, or it is not used. Its verdict is recorded as
 #                      fallback_replayed / fallback_failed, and the checker's sha256 goes into identity.txt.
 #
 # Outcomes per module (results.tsv): replayed | failed (the kernel rejected something) | over_budget | crashed (a signal:
-# the checker died, so nothing was decided: NOT RUN, never FAIL). Every module that did not replay in the parallel pass is
+# the checker died, so nothing was decided: NOT RUN, never FAIL) | limit (the checker stopped at one of its own limits,
+# e.g. "(kernel) deep recursion detected": a source file may raise maxRecDepth, and leanchecker does not carry that
+# option over; nothing was decided, so NOT RUN, never FAIL). Every module that did not replay in the parallel pass is
 # run again ALONE with the same budget; the second result is the one that counts, and both are kept.
 # Verdict, the kit's tri-state (summary.json + exit code):
 #   0 verified-good  the negative control was rejected for the right reason and every module replayed
 #   1 verified-bad   at least one module was rejected by the kernel when replayed alone
-#   2 UNVERIFIABLE   nothing rejected, but some module crashed or ran over budget, the control was accepted, or setup failed
+#   2 UNVERIFIABLE   nothing rejected, but some module crashed, hit a limit or ran over budget, the control was accepted, or setup failed
 set -euo pipefail
 [ $# -ge 1 ] || { sed -n '2,20p' "$0"; exit 2; }
 JOBS=${REPLAY_JOBS:-2}; BUDGET=${REPLAY_BUDGET:-300}; OUT=${REPLAY_OUT:-./kernel-replay-out}; SRCROOT=${REPLAY_SRCROOT:-.}
@@ -89,11 +91,14 @@ one() { # $1 module, $2 pass label -> one TSV line: module outcome seconds exit 
   local o=replayed
   if [ $s -eq 124 ]; then o=over_budget
   elif [ $s -ge 128 ] || grep -q "dumped core" "$tmp/err.$2.$m"; then o=crashed
+  elif grep -qE "$LIMITS" "$tmp/err.$2.$m"; then o=limit
   elif [ $s -ne 0 ]; then o=failed; fi
   [ $s -ne 0 ] && head -c 400 "$tmp/err.$2.$m" | tr '\n\t' '  ' | sed "s/^/$m [$2] /" >> "$OUT/errors.txt" && echo >> "$OUT/errors.txt"
   printf '%s\t%s\t%s\t%s\t%s\n' "$m" "$o" "$((SECONDS-b))" "$s" "$2"
 }
-export -f one; export BUDGET tmp OUT
+# A checker message that names one of its own limits: the check stopped, it did not reject anything.
+LIMITS='\(kernel\) deep recursion detected|maximum recursion depth has been reached'
+export -f one; export BUDGET tmp OUT LIMITS
 start=$SECONDS
 tr '\n' '\0' < "$OUT/targets.txt" | LEAN_NUM_THREADS=1 lake env xargs -0 -P "$JOBS" -I{} bash -c 'one "$1" parallel' _ {} > "$OUT/pass1.tsv" || true
 # 3. Anything that did not replay runs again alone: separates a real rejection from a crash or a busy machine.
@@ -103,22 +108,24 @@ if [ -s "$tmp/again" ]; then
   log "$(wc -l < "$tmp/again" | tr -d ' ') modules did not replay in the parallel pass; running each again alone"
   tr '\n' '\0' < "$tmp/again" | LEAN_NUM_THREADS=1 lake env xargs -0 -P 1 -I{} bash -c 'one "$1" alone' _ {} > "$OUT/pass2.tsv" || true
 fi
-# 4. Optional second checker, only for modules that crashed alone (a crash decides nothing; a checker that runs may).
+# 4. Optional second checker, only for modules that crashed or hit a limit alone (that decides nothing; a checker that
+# runs may). awk decides by its own exit status: `awk | grep -q` under pipefail reads as false once awk is killed by
+# SIGPIPE, which skipped the fallback whenever many modules crashed (283 on leanVM's Bridge).
 FB_USED=no
-if [ -n "${REPLAY_FALLBACK:-}" ] && awk -F'\t' '$2=="crashed"' "$OUT/pass2.tsv" | grep -q .; then
+if [ -n "${REPLAY_FALLBACK:-}" ] && awk -F'\t' '$2=="crashed"||$2=="limit"{f=1} END{exit !f}' "$OUT/pass2.tsv"; then
   fbin=${REPLAY_FALLBACK%% *}   # the checker: the first word of the template
   echo "fallback: $REPLAY_FALLBACK; $fbin sha256 $(sha "$fbin" 2>/dev/null || echo unreadable)" >> "$OUT/identity.txt"
   fs=0; lake env bash -c 'export LEAN_PATH="$1:$LEAN_PATH"; eval "${2//\{\}/ReplayFixture}"' _ "$tmp" "$REPLAY_FALLBACK" > "$OUT/fallback-control.log" 2>&1 || fs=$?
   if [ $fs -ne 0 ] && grep -q "ReplayFixture" "$OUT/fallback-control.log"; then
-    FB_USED=yes; log "fallback checker rejects the negative control; using it for the modules that crashed"
-    for m in $(awk -F'\t' '$2=="crashed"{print $1}' "$OUT/pass2.tsv"); do
+    FB_USED=yes; log "fallback checker rejects the negative control; using it for the modules that crashed or hit a limit"
+    for m in $(awk -F'\t' '$2=="crashed"||$2=="limit"{print $1}' "$OUT/pass2.tsv"); do
       b=$SECONDS; s=0; LEAN_NUM_THREADS=1 timeout "$BUDGET" lake env bash -c 'eval "${1//\{\}/$2}"' _ "$REPLAY_FALLBACK" "$m" > /dev/null 2> "$tmp/fb.$m" || s=$?
-      if [ $s -eq 0 ]; then o=fallback_replayed; elif [ $s -eq 124 ]; then o=over_budget; elif [ $s -ge 128 ]; then o=crashed; else o=fallback_failed; fi
+      if [ $s -eq 0 ]; then o=fallback_replayed; elif [ $s -eq 124 ]; then o=over_budget; elif [ $s -ge 128 ]; then o=crashed; elif grep -qE "$LIMITS" "$tmp/fb.$m"; then o=limit; else o=fallback_failed; fi
       [ $s -ne 0 ] && head -c 400 "$tmp/fb.$m" | tr '\n\t' '  ' | sed "s/^/$m [fallback] /" >> "$OUT/errors.txt" && echo >> "$OUT/errors.txt"
       printf '%s\t%s\t%s\t%s\t%s\n' "$m" "$o" "$((SECONDS-b))" "$s" fallback >> "$OUT/pass3.tsv"
     done
   else
-    log "FALLBACK NOT USED: it did not reject the negative control (exit $fs); crashed modules stay crashed"
+    log "FALLBACK NOT USED: it did not reject the negative control (exit $fs); crashed and limit modules stay as they are"
   fi
 fi
 [ -f "$OUT/pass3.tsv" ] || : > "$OUT/pass3.tsv"   # this run's file only: cleared at start
@@ -129,13 +136,13 @@ cut -f1 "$OUT/results.tsv" | LC_ALL=C sort > "$tmp/got"
 [ -z "$(uniq -d "$tmp/got")" ] && cmp -s "$tmp/got" "$OUT/targets.txt" \
   || stop "the result rows do not match the requested targets one to one (names merged or a module missing a row)"
 count() { awk -F'\t' -v o="$1" '$2==o' "$OUT/results.tsv" | wc -l | tr -d ' '; }
-R=$(( $(count replayed) + $(count fallback_replayed) )); RF=$(count fallback_replayed); F=$(( $(count failed) + $(count fallback_failed) )); B=$(count over_budget); C=$(count crashed); T=$(wc -l < "$OUT/results.tsv" | tr -d ' ')
-if [ "$T" -ne "$n" ]; then V=UNVERIFIABLE; X=2; elif [ "$F" -gt 0 ]; then V=verified-bad; X=1; elif [ "$B" -gt 0 ] || [ "$C" -gt 0 ]; then V=UNVERIFIABLE; X=2; else V=verified-good; X=0; fi
+R=$(( $(count replayed) + $(count fallback_replayed) )); RF=$(count fallback_replayed); F=$(( $(count failed) + $(count fallback_failed) )); B=$(count over_budget); C=$(count crashed); L=$(count limit); T=$(wc -l < "$OUT/results.tsv" | tr -d ' ')
+if [ "$T" -ne "$n" ]; then V=UNVERIFIABLE; X=2; elif [ "$F" -gt 0 ]; then V=verified-bad; X=1; elif [ "$B" -gt 0 ] || [ "$C" -gt 0 ] || [ "$L" -gt 0 ]; then V=UNVERIFIABLE; X=2; else V=verified-good; X=0; fi
 cat > "$OUT/summary.json" <<EOF
-{"tool":"recompute-kit/bin/lean-kernel-replay","verdict":"$V","modules":$n,"replayed":$R,"replayed_by_fallback":$RF,"fallback_used":"$FB_USED","failed":$F,"over_budget":$B,"crashed_not_checked":$C,
+{"tool":"recompute-kit/bin/lean-kernel-replay","verdict":"$V","modules":$n,"replayed":$R,"replayed_by_fallback":$RF,"fallback_used":"$FB_USED","failed":$F,"over_budget":$B,"crashed_not_checked":$C,"limit_not_checked":$L,
  "negative_control":"rejected","budget_s":$BUDGET,"jobs":$JOBS,"seconds":$((SECONDS-start)),
  "targets_sha256":"$(sha "$OUT/targets.txt")","results_sha256":"$(sha "$OUT/results.tsv")","identity_sha256":"$(sha "$OUT/identity.txt")"}
 EOF
 DONE=yes
-log "verdict $V: $R replayed ($RF by the fallback checker), $F failed, $B over budget, $C crashed (not checked), of $n; $((SECONDS-start)) s. Records in $OUT"
+log "verdict $V: $R replayed ($RF by the fallback checker), $F failed, $B over budget, $C crashed and $L at a checker limit (not checked), of $n; $((SECONDS-start)) s. Records in $OUT"
 exit $X
