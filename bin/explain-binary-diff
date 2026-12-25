@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""explain-binary-diff: two builds of the same program; are they the same bytes, and if not, WHERE do they differ?
+
+  bin/explain-binary-diff A B [--mask PREFIX]... [--json]
+
+What it does not establish: whether a difference matters. Two binaries that differ only in debug info or embedded paths
+usually behave the same, but this tool does not run them or prove it. It reads ELF section tables (32/64-bit, little or
+big endian); for other files it reports byte ranges and strings only. It does not disassemble or follow relocations, so
+a code section that differs because data moved is reported as "differs", not explained.
+
+Steps:
+  1. sha256 and size of each file; identical bytes -> exit 0.
+  2. ELF: every section by name, its size and content hash in each file; which sections differ, which exist in one only.
+     The GNU build-id of each file: it is a hash of the rest, so it differs whenever anything differs; it is reported as
+     derived and never counted as a cause.
+  3. Strings (printable, 6+ bytes) present in one file and not the other; absolute paths among them are listed apart,
+     because embedded build paths are the most common cause of a rebuild that differs.
+  4. --mask PREFIX (repeatable, e.g. --mask /tmp/build-a --mask /home/runner/work): replace every occurrence of each prefix
+     by one placeholder in both files, then compare each section again. If every differing section becomes identical, the
+     difference is explained by those paths alone; if not, the sections that still differ are listed. Masking can only
+     equalise sections whose other bytes are the same: if a path's length changed the layout (offsets in code), or a
+     section stores values computed from the paths (DWARF debug info keeps offsets and hashes of them), that section keeps
+     differing and is named.
+
+Exit codes (the kit's tri-state): 0 identical bytes · 1 the files differ (the report says where) · 2 UNVERIFIABLE (a file
+could not be read, or an ELF claimed by its magic could not be parsed) · 64 usage.
+CC0-1.0. Echo-Merlini. Generalised from the AnTT rebuild comparison in our Rattle replays (Deucalion, Dec 2026).
+"""
+import hashlib, json, re, struct, sys
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+
+def parse_elf(b):
+    """-> (sections: {name: (offset, size, type)}, build_id or None). Raises ValueError if the ELF can't be parsed."""
+    if b[:4] != b"\x7fELF": return None, None
+    cls, data = b[4], b[5]
+    if cls not in (1, 2) or data not in (1, 2): raise ValueError("unknown ELF class or byte order")
+    e = "<" if data == 1 else ">"
+    if cls == 2:
+        shoff, = struct.unpack_from(e + "Q", b, 0x28); shentsize, shnum, shstrndx = struct.unpack_from(e + "HHH", b, 0x3A)
+        def sh(i):
+            o = shoff + i * shentsize
+            name, typ = struct.unpack_from(e + "II", b, o); off, size = struct.unpack_from(e + "QQ", b, o + 0x18)
+            return name, typ, off, size
+    else:
+        shoff, = struct.unpack_from(e + "I", b, 0x20); shentsize, shnum, shstrndx = struct.unpack_from(e + "HHH", b, 0x2E)
+        def sh(i):
+            o = shoff + i * shentsize
+            name, typ = struct.unpack_from(e + "II", b, o); off, size = struct.unpack_from(e + "II", b, o + 0x10)
+            return name, typ, off, size
+    if shoff == 0 or shnum == 0: return {}, None
+    if shoff + shnum * shentsize > len(b) or shstrndx >= shnum: raise ValueError("section table outside the file")
+    _, _, stroff, strsize = sh(shstrndx)
+    names = b[stroff:stroff + strsize]
+    secs, build_id, seen = {}, None, {}
+    for i in range(1, shnum):
+        nm, typ, off, size = sh(i)
+        end = names.find(b"\0", nm); name = names[nm:end].decode("latin-1") or f"[{i}]"
+        if name in seen: seen[name] += 1; name = f"{name}#{seen[name]}"
+        else: seen[name] = 0
+        nobits = typ == 8   # SHT_NOBITS (.bss): no bytes in the file
+        if not nobits and off + size > len(b): raise ValueError(f"section {name} runs past the end of the file")
+        secs[name] = (off, 0 if nobits else size, typ)
+        if typ == 7 and name == ".note.gnu.build-id" and size >= 16:   # SHT_NOTE
+            namesz, descsz, _ = struct.unpack_from(e + "III", b, off)
+            d = off + 12 + ((namesz + 3) & ~3); build_id = b[d:d + descsz].hex()
+    return secs, build_id
+
+STR = re.compile(rb"[\x20-\x7e]{6,}")
+# Sections whose content is computed from the rest of the file: they differ whenever anything else differs, so they are
+# reported but never counted as a cause.
+DERIVED = {".note.gnu.build-id": "derived: a hash of the rest of the file, differs whenever anything differs"}
+PATH = re.compile(r"^(/[A-Za-z0-9._+@-]+){2,}")
+
+def strings(b): return set(m.group().decode("ascii") for m in STR.finditer(b))
+
+def masked(chunk, masks):
+    for m in masks: chunk = chunk.replace(m, b"\x00<MASKED>\x00")
+    return chunk
+
+def main(argv):
+    args, masks, as_json = [], [], False
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--json": as_json = True
+        elif argv[i] == "--mask" and i + 1 < len(argv): masks.append(argv[i + 1].encode()); i += 1
+        elif argv[i].startswith("-"): print(__doc__.split("\n\n")[0]); return 64
+        else: args.append(argv[i])
+        i += 1
+    if len(args) != 2: print(__doc__.split("\n\n")[0]); return 64
+    try: A, B = (open(p, "rb").read() for p in args)
+    except OSError as ex: print(f"UNVERIFIABLE: cannot read: {ex}"); return 2
+    r = {"tool": "recompute-kit/bin/explain-binary-diff", "a": {"path": args[0], "size": len(A), "sha256": sha(A)},
+         "b": {"path": args[1], "size": len(B), "sha256": sha(B)}, "masks": [m.decode() for m in masks]}
+    if A == B:
+        r["verdict"] = "identical"; out(r, as_json); return 0
+    try: sa, ida = parse_elf(A); sb, idb = parse_elf(B)
+    except (ValueError, struct.error) as ex:
+        r["verdict"] = "UNVERIFIABLE"; r["error"] = f"ELF could not be parsed: {ex}"; out(r, as_json); return 2
+    if sa is not None and sb is not None:
+        r["format"] = "ELF"; r["build_id"] = {"a": ida, "b": idb}
+        secs = []
+        for name in sorted(set(sa) | set(sb), key=lambda n: (sa.get(n) or sb.get(n))[0]):
+            if name not in sa or name not in sb:
+                secs.append({"section": name, "status": "only in " + ("a" if name in sa else "b")}); continue
+            ca = A[sa[name][0]:sa[name][0] + sa[name][1]]; cb = B[sb[name][0]:sb[name][0] + sb[name][1]]
+            if ca == cb: continue
+            s = {"section": name, "status": "differs", "size": [len(ca), len(cb)]}
+            if len(ca) == len(cb): s["bytes_differing"] = sum(x != y for x, y in zip(ca, cb))
+            if name in DERIVED: s["note"] = DERIVED[name]
+            elif masks: s["after_mask"] = "identical" if masked(ca, masks) == masked(cb, masks) else "still differs"
+            secs.append(s)
+        r["sections_differing"] = secs
+        r["sections_total"] = [len(sa), len(sb)]
+    else:
+        r["format"] = "not ELF"
+        if len(A) == len(B):
+            offs = [k for k in range(len(A)) if A[k] != B[k]]
+            r["bytes_differing"] = len(offs); r["first_offsets"] = offs[:10]
+    xa, xb = strings(A), strings(B)
+    oa, ob = sorted(xa - xb), sorted(xb - xa)
+    r["strings_only_in"] = {"a": len(oa), "b": len(ob)}
+    r["paths_only_in"] = {"a": [s for s in oa if PATH.match(s)][:20], "b": [s for s in ob if PATH.match(s)][:20]}
+    if masks:
+        whole = masked(A, masks) == masked(B, masks)
+        diff_secs = [s for s in r.get("sections_differing", []) if s["status"] == "differs" and "note" not in s]
+        still = [s["section"] for s in diff_secs if s.get("after_mask") != "identical"]
+        only = [s["section"] for s in r.get("sections_differing", []) if s["status"].startswith("only")]
+        r["mask_hits"] = {m.decode(errors="replace"): [A.count(m), B.count(m)] for m in masks}
+        # A mask gets credit only for a section it actually made identical (review on #113): a build-ID-only difference,
+        # or masks that match nothing, must not read as "explained by the paths".
+        equalised = [s["section"] for s in diff_secs if s.get("after_mask") == "identical"]
+        # the build-ID explanation needs an observed build-ID difference: both present and unequal (review on #113)
+        bid = r.get("build_id") or {}
+        bid_differs = bool(bid.get("a")) and bool(bid.get("b")) and bid["a"] != bid["b"]
+        # "only the build ID" must hold for the whole file: with the build-ID notes blanked on both sides, the files have
+        # to be equal byte for byte; otherwise something outside the sections differs too (review on #113)
+        outside = r.get("format") == "ELF" and blank(A, sa, DERIVED) != blank(B, sb, DERIVED)
+        r["differs_outside_sections"] = outside
+        if whole: r["verdict"] = "differs only in the masked paths (whole files identical after masking)"
+        elif r.get("format") == "ELF" and not still and not only and equalised:
+            r["verdict"] = "differs only in the masked paths, section by section (headers or layout aside)"
+        elif r.get("format") == "ELF" and not still and not only and bid_differs and not outside:
+            r["verdict"] = "differs only in the build ID: " + (", ".join(s["section"] for s in r.get("sections_differing", [])) or "(outside sections)") + \
+                "; the masks equalised no section (a build ID can also be set explicitly or at random, e.g. ld --build-id)"
+        elif r.get("format") == "ELF" and not still and not only and bid_differs:
+            # the build ID differs AND bytes outside the sections do (review on #113: build ID plus a section alignment)
+            r["verdict"] = "among the compared section contents only the build ID differs; the files also differ outside them (headers, alignment or layout); the masks equalised no section"
+        elif r.get("format") == "ELF" and not still and not only:
+            # no section payload differs and no build ID differs either (review on #113: a changed section alignment)
+            r["verdict"] = "files differ outside the compared section contents (headers, alignment or layout); the masks equalised no section"
+        else: r["verdict"] = "differs beyond the masked paths: " + ", ".join(still + only or ["(outside sections)"])
+    else:
+        r["verdict"] = "differs"
+    out(r, as_json); return 1
+
+def blank(buf, secs, names):
+    """The file with the contents of the named sections set to zero bytes (the sections stay where they are)."""
+    b = bytearray(buf)
+    for n in names:
+        if n in secs: o, n_bytes = secs[n][0], secs[n][1]; b[o:o + n_bytes] = bytes(n_bytes)
+    return bytes(b)
+
+def out(r, as_json):
+    if as_json: print(json.dumps(r, indent=1)); return
+    print(f"a  {r['a']['path']}  {r['a']['size']} bytes  sha256 {r['a']['sha256']}")
+    print(f"b  {r['b']['path']}  {r['b']['size']} bytes  sha256 {r['b']['sha256']}")
+    if "error" in r: print("UNVERIFIABLE:", r["error"]); return
+    if r["verdict"] == "identical": print("verdict: identical bytes"); return
+    print("format:", r.get("format"))
+    if r.get("build_id"): print("build-id:", r["build_id"]["a"], "vs", r["build_id"]["b"], "(differs whenever anything differs)")
+    for s in r.get("sections_differing", []):
+        extra = "" if s["status"] != "differs" else f"  sizes {s['size'][0]} / {s['size'][1]}" + \
+            (f", {s['bytes_differing']} bytes differ" if "bytes_differing" in s else "") + \
+            (f", after masking: {s['after_mask']}" if "after_mask" in s else "") + (f"  ({s['note']})" if "note" in s else "")
+        print(f"  {s['section']:<24} {s['status']}{extra}")
+    if "bytes_differing" in r: print(f"bytes differing: {r['bytes_differing']}, first offsets {r['first_offsets']}")
+    print(f"strings only in a: {r['strings_only_in']['a']}, only in b: {r['strings_only_in']['b']}")
+    for side in ("a", "b"):
+        for p in r["paths_only_in"][side][:8]: print(f"  path only in {side}: {p}")
+    print("verdict:", r["verdict"])
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
