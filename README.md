@@ -115,11 +115,15 @@ stops (exit 2) unless it is rejected for that reason, replays each module in its
 every module that did not replay again alone, so a real rejection is told apart from a crash or a busy machine. Records:
 `identity.txt`, `targets.txt`, `results.tsv`, `errors.txt`, `summary.json` (verdict + hashes). On Lean 4.36
 `leanchecker` crashes on some parent modules (lean4#17082); `REPLAY_FALLBACK` names a second checker for modules that
-crashed alone, such as leanVM's single-module `KernelReplay.lean` (Apache-2.0, not included: fetch it at a pinned commit
-and hash, as the self-test does). It must reject the same negative control, or it is not used. The self-test
+crashed or stopped at a checker limit alone, such as leanVM's single-module `KernelReplay.lean` (Apache-2.0, not
+included: fetch it at a pinned commit and hash, as the self-test does). It must reject the same negative control, or it
+is not used. A module at a limit (`(kernel) deep recursion detected`) is UNVERIFIABLE, never failed; that stop is
+usually leanchecker's thread stack, which Lean sizes from `LEAN_STACK_SIZE_KB` (the run prints a hint, and records the
+value, `ulimit -s` and the leanchecker and tool sha256 in `identity.txt` and `summary.json`). A crash with exit 137 is
+counted as `killed_sigkill`: on Linux often the out-of-memory killer. The self-test
 (`tools/lean-kernel-replay/selftest.sh`, CI on x86_64 and arm64) proves each verdict can happen for the right reason.
 Adapted from ethereum/EthLib `scripts/replay.sh` (CC0); used for replays of lean-sphincs, EthLib and FlashProve on
-x86_64 and aarch64 ([records](https://github.com/Echo-Merlini/independent-runs)).
+x86_64 and aarch64 ([records](https://github.com/trustless-ai/independent-runs)).
 
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC
 can't fake a value, because the proof has to root to the canonical block header.
