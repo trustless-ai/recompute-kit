@@ -11,6 +11,7 @@
 #   REPLAY_OUT=./kernel-replay-out
 #   REPLAY_FIXTURE=<kit>/tools/lean-kernel-replay/ReplayFixture.lean
 #   REPLAY_SRCROOT=.   the folder module names start from (Lake's srcDir), if it isn't the project root
+#   LEAN_STACK_SIZE_KB is passed through to leanchecker unchanged and recorded (unset = Lean's default)
 #   REPLAY_FALLBACK=   optional: a second checker for modules leanchecker CRASHED or hit a LIMIT on alone, as a command in which {}
 #                      is the module and $LEAN_PATH the project's search path, e.g.
 #                      '/path/kernel-replay replay "$LEAN_PATH" {}' (leanVM's single-module KernelReplay.lean, compiled).
@@ -19,9 +20,14 @@
 #
 # Outcomes per module (results.tsv): replayed | failed (the kernel rejected something) | over_budget | crashed (a signal:
 # the checker died, so nothing was decided: NOT RUN, never FAIL) | limit (the checker stopped at one of its own limits,
-# e.g. "(kernel) deep recursion detected": a source file may raise maxRecDepth, and leanchecker does not carry that
-# option over; nothing was decided, so NOT RUN, never FAIL). Every module that did not replay in the parallel pass is
-# run again ALONE with the same budget; the second result is the one that counts, and both are kept.
+# e.g. "(kernel) deep recursion detected"; nothing was decided, so NOT RUN, never FAIL). Despite the message's hint, that
+# stop is usually the size of the checker's thread stack, not maxRecDepth: Lean's runtime sizes its threads from
+# LEAN_STACK_SIZE_KB, and on leanVM 9c35d839 three modules that stopped there re-checked unchanged with
+# LEAN_STACK_SIZE_KB=8388608 (Deucalion, 27 Dec 2026). The run prints that hint when a module hits a limit, and records
+# the stack settings in identity.txt and summary.json. A crash with exit 137 (SIGKILL) is counted apart as
+# "killed_sigkill": on Linux that is often the out-of-memory killer, so check the job's memory. Every module that did not
+# replay in the parallel pass is run again ALONE with the same budget; the second result is the one that counts, and both
+# are kept.
 # Verdict, the kit's tri-state (summary.json + exit code):
 #   0 verified-good  the negative control was rejected for the right reason and every module replayed
 #   1 verified-bad   at least one module was rejected by the kernel when replayed alone
@@ -55,7 +61,9 @@ if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -d' ' -f1;
 #    silently compile something else).
 lake build --no-build > "$OUT/no-build.log" 2>&1 || stop "the project is not built (lake build --no-build failed): run lake build first"
 CHECKER=$(lake env bash -c 'command -v leanchecker') || stop "leanchecker not found in the toolchain"
-{ echo "lean: $(lake env lean --version)"; echo "leanchecker: $CHECKER sha256 $(sha "$CHECKER")"
+CHECKER_SHA=$(sha "$CHECKER"); TOOL_SHA=$(sha "$0"); STACK_KB=${LEAN_STACK_SIZE_KB:-unset}; ULIMIT_S=$(ulimit -s)
+{ echo "lean: $(lake env lean --version)"; echo "leanchecker: $CHECKER sha256 $CHECKER_SHA"; echo "tool: sha256 $TOOL_SHA"
+  echo "stack: LEAN_STACK_SIZE_KB=$STACK_KB ulimit -s $ULIMIT_S"
   echo "project: $(git rev-parse HEAD 2>/dev/null || echo 'not a git checkout') status-lines $(git status --short 2>/dev/null | wc -l | tr -d ' ')"
   echo "jobs $JOBS budget ${BUDGET}s"; } > "$OUT/identity.txt"
 log "$(tr '\n' ';' < "$OUT/identity.txt")"
@@ -136,13 +144,17 @@ cut -f1 "$OUT/results.tsv" | LC_ALL=C sort > "$tmp/got"
 [ -z "$(uniq -d "$tmp/got")" ] && cmp -s "$tmp/got" "$OUT/targets.txt" \
   || stop "the result rows do not match the requested targets one to one (names merged or a module missing a row)"
 count() { awk -F'\t' -v o="$1" '$2==o' "$OUT/results.tsv" | wc -l | tr -d ' '; }
+K=$(awk -F'\t' '$2=="crashed" && $4==137' "$OUT/results.tsv" | wc -l | tr -d ' ')
 R=$(( $(count replayed) + $(count fallback_replayed) )); RF=$(count fallback_replayed); F=$(( $(count failed) + $(count fallback_failed) )); B=$(count over_budget); C=$(count crashed); L=$(count limit); T=$(wc -l < "$OUT/results.tsv" | tr -d ' ')
 if [ "$T" -ne "$n" ]; then V=UNVERIFIABLE; X=2; elif [ "$F" -gt 0 ]; then V=verified-bad; X=1; elif [ "$B" -gt 0 ] || [ "$C" -gt 0 ] || [ "$L" -gt 0 ]; then V=UNVERIFIABLE; X=2; else V=verified-good; X=0; fi
 cat > "$OUT/summary.json" <<EOF
 {"tool":"recompute-kit/bin/lean-kernel-replay","verdict":"$V","modules":$n,"replayed":$R,"replayed_by_fallback":$RF,"fallback_used":"$FB_USED","failed":$F,"over_budget":$B,"crashed_not_checked":$C,"limit_not_checked":$L,
- "negative_control":"rejected","budget_s":$BUDGET,"jobs":$JOBS,"seconds":$((SECONDS-start)),
+ "killed_sigkill":$K,"negative_control":"rejected","budget_s":$BUDGET,"jobs":$JOBS,"seconds":$((SECONDS-start)),
+ "lean_stack_size_kb":"$STACK_KB","ulimit_s":"$ULIMIT_S","leanchecker_sha256":"$CHECKER_SHA","tool_sha256":"$TOOL_SHA",
  "targets_sha256":"$(sha "$OUT/targets.txt")","results_sha256":"$(sha "$OUT/results.tsv")","identity_sha256":"$(sha "$OUT/identity.txt")"}
 EOF
 DONE=yes
+[ "$L" -gt 0 ] && log "HINT: $L module(s) stopped at a checker limit with LEAN_STACK_SIZE_KB=$STACK_KB. A \"deep recursion\" stop is usually the thread stack, not maxRecDepth: try again with LEAN_STACK_SIZE_KB=8388608 (8 GiB); it changes no kernel check, only how deep it may go"
+[ "$K" -gt 0 ] && log "NOTE: $K module(s) were killed with SIGKILL (exit 137): on Linux often the out-of-memory killer. They are not checked; look at the job's memory (dmesg, the scheduler's OOM state) and retry with more memory or fewer REPLAY_JOBS"
 log "verdict $V: $R replayed ($RF by the fallback checker), $F failed, $B over budget, $C crashed and $L at a checker limit (not checked), of $n; $((SECONDS-start)) s. Records in $OUT"
 exit $X

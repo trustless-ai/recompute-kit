@@ -37,6 +37,25 @@ check "$([ $s -ne 0 ] && echo not-good || echo GOOD)/$(awk -F'\t' '$1=="Demo"{pr
 # Fallback for crashed modules. (a) A "checker" that accepts everything must NOT be used: it accepts the control.
 s=0; REPLAY_FALLBACK='true {}' REPLAY_OUT=$W/out5 bash "$TOOL" Demo.lean > $W/run5.log 2>&1 || s=$?
 check "$(grep -c 'FALLBACK NOT USED' $W/run5.log)/$(grep -o '"fallback_used":"[a-z]*"' $W/out5/summary.json)" '1/"fallback_used":"no"' "a fallback that accepts the control is refused"
+# Stack settings and checksums are recorded (WG, 27 Dec 2026: record the wrapper's and leanchecker's sha256 apart, with
+# LEAN_STACK_SIZE_KB). out1 ran with it unset; this run sets it.
+s=0; LEAN_STACK_SIZE_KB=65536 REPLAY_OUT=$W/out1s bash "$TOOL" Demo/Good.lean > $W/run1s.log 2>&1 || s=$?
+check "$s/$(grep -o '"lean_stack_size_kb":"[0-9a-z]*"' $W/out1s/summary.json)/$(grep -o '"lean_stack_size_kb":"[0-9a-z]*"' $W/out1/summary.json)/$(grep -c '^stack: LEAN_STACK_SIZE_KB=65536 ' $W/out1s/identity.txt)" \
+  '0/"lean_stack_size_kb":"65536"/"lean_stack_size_kb":"unset"/1' "LEAN_STACK_SIZE_KB is recorded, set and unset"
+check "$(grep -o '"leanchecker_sha256":"[0-9a-f]\{64\}"' $W/out1s/summary.json | wc -l | tr -d ' ')/$(grep -o '"tool_sha256":"[0-9a-f]\{64\}"' $W/out1s/summary.json | wc -l | tr -d ' ')" "1/1" "leanchecker and tool sha256 recorded apart"
+# A limit stop prints the stack hint, and a SIGKILL crash is counted as killed_sigkill. Both through REPLAY_FALLBACK, which
+# runs only for modules that crashed alone: the parent of Demo.Bad does that on Lean 4.36 (see out4).
+if [ "$(awk -F'\t' '$1=="Demo"{print $2}' $W/out4/results.tsv)" = crashed ]; then
+  printf '#!/bin/sh\necho "$1"; echo "(kernel) deep recursion detected" >&2; exit 1\n' > $W/fake-limit.sh
+  printf '#!/bin/sh\necho "$1"; kill -9 $$\n' > $W/fake-kill.sh; chmod +x $W/fake-limit.sh $W/fake-kill.sh
+  s=0; REPLAY_FALLBACK="$W/fake-limit.sh {}" REPLAY_OUT=$W/out5l bash "$TOOL" Demo.lean > $W/run5l.log 2>&1 || s=$?
+  check "$s/$(awk -F'\t' '$1=="Demo"{print $2}' $W/out5l/results.tsv)/$(grep -c 'HINT: 1 module(s) stopped at a checker limit' $W/run5l.log)" "2/limit/1" "a checker limit is UNVERIFIABLE and prints the stack hint"
+  s=0; REPLAY_FALLBACK="$W/fake-kill.sh {}" REPLAY_OUT=$W/out5k bash "$TOOL" Demo.lean > $W/run5k.log 2>&1 || s=$?
+  check "$s/$(awk -F'\t' '$1=="Demo"{print $2"/"$4}' $W/out5k/results.tsv)/$(grep -o '"killed_sigkill":[0-9]*' $W/out5k/summary.json)/$(grep -c 'killed with SIGKILL' $W/run5k.log)" '2/crashed/137/"killed_sigkill":1/1' "a SIGKILL crash is counted apart and named, still UNVERIFIABLE"
+  check "$(grep -o '"killed_sigkill":[0-9]*' $W/out4/summary.json)" '"killed_sigkill":0' "a segfault is not counted as SIGKILL"
+else
+  echo "SELFTEST SKIP  limit hint and SIGKILL: the parent of Demo.Bad did not crash on this Lean"
+fi
 # (b) leanVM's single-module KernelReplay.lean (Apache-2.0, fetched at a pinned commit and hash, not vendored).
 KR_COMMIT=1dc25498; KR_SHA=718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc
 if curl -sSfL -o $W/KernelReplay.lean "https://raw.githubusercontent.com/leanEthereum/leanVM/$KR_COMMIT/formal/tools/KernelReplay.lean" 2>/dev/null \
