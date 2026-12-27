@@ -46,13 +46,20 @@ check "$(grep -o '"leanchecker_sha256":"[0-9a-f]\{64\}"' $W/out1s/summary.json |
 # A limit stop prints the stack hint, and a SIGKILL crash is counted as killed_sigkill. Both through REPLAY_FALLBACK, which
 # runs only for modules that crashed alone: the parent of Demo.Bad does that on Lean 4.36 (see out4).
 if [ "$(awk -F'\t' '$1=="Demo"{print $2}' $W/out4/results.tsv)" = crashed ]; then
-  printf '#!/bin/sh\necho "$1"; echo "(kernel) deep recursion detected" >&2; exit 1\n' > $W/fake-limit.sh
-  printf '#!/bin/sh\necho "$1"; kill -9 $$\n' > $W/fake-kill.sh; chmod +x $W/fake-limit.sh $W/fake-kill.sh
+  # Each stub rejects the control as a kernel does, then simulates its outcome on the real target.
+  ctl='[ "$1" = ReplayFixture ] && { echo "Kernel type mismatch in ReplayFixture.unchecked" >&2; exit 1; }'
+  printf '#!/bin/sh\n%s\necho "$1"; echo "(kernel) deep recursion detected" >&2; exit 1\n' "$ctl" > $W/fake-limit.sh
+  printf '#!/bin/sh\n%s\necho "$1"; kill -9 $$\n' "$ctl" > $W/fake-kill.sh
+  # A checker that never loads the fixture: exits 1 and names it, but rejects nothing. Must not be used (review on #112).
+  printf '#!/bin/sh\necho "unknown module prefix '"'"'$1'"'"'" >&2; exit 1\n' > $W/fake-noload.sh
+  chmod +x $W/fake-limit.sh $W/fake-kill.sh $W/fake-noload.sh
   s=0; REPLAY_FALLBACK="$W/fake-limit.sh {}" REPLAY_OUT=$W/out5l bash "$TOOL" Demo.lean > $W/run5l.log 2>&1 || s=$?
   check "$s/$(awk -F'\t' '$1=="Demo"{print $2}' $W/out5l/results.tsv)/$(grep -c 'HINT: 1 module(s) stopped at a checker limit' $W/run5l.log)" "2/limit/1" "a checker limit is UNVERIFIABLE and prints the stack hint"
   s=0; REPLAY_FALLBACK="$W/fake-kill.sh {}" REPLAY_OUT=$W/out5k bash "$TOOL" Demo.lean > $W/run5k.log 2>&1 || s=$?
   check "$s/$(awk -F'\t' '$1=="Demo"{print $2"/"$4}' $W/out5k/results.tsv)/$(grep -o '"killed_sigkill":[0-9]*' $W/out5k/summary.json)/$(grep -c 'killed with SIGKILL' $W/run5k.log)" '2/crashed/137/"killed_sigkill":1/1' "a SIGKILL crash is counted apart and named, still UNVERIFIABLE"
   check "$(grep -o '"killed_sigkill":[0-9]*' $W/out4/summary.json)" '"killed_sigkill":0' "a segfault is not counted as SIGKILL"
+  s=0; REPLAY_FALLBACK="$W/fake-noload.sh {}" REPLAY_OUT=$W/out5n bash "$TOOL" Demo.lean > $W/run5n.log 2>&1 || s=$?
+  check "$s/$(grep -c 'FALLBACK NOT USED' $W/run5n.log)/$(grep -o '"fallback_used":"[a-z]*"' $W/out5n/summary.json)/$(wc -l < $W/out5n/pass3.tsv | tr -d ' ')" '2/1/"fallback_used":"no"/0' "a fallback that never loads the control (exit 1, names it) is refused"
 else
   echo "SELFTEST SKIP  limit hint and SIGKILL: the parent of Demo.Bad did not crash on this Lean"
 fi

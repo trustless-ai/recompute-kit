@@ -15,7 +15,8 @@
 #   REPLAY_FALLBACK=   optional: a second checker for modules leanchecker CRASHED or hit a LIMIT on alone, as a command in which {}
 #                      is the module and $LEAN_PATH the project's search path, e.g.
 #                      '/path/kernel-replay replay "$LEAN_PATH" {}' (leanVM's single-module KernelReplay.lean, compiled).
-#                      It must reject the negative control too, or it is not used. Its verdict is recorded as
+#                      It must reject the negative control too (exit 1-123 and a type mismatch naming
+#                      ReplayFixture.unchecked), or it is not used. Its verdict is recorded as
 #                      fallback_replayed / fallback_failed, and the checker's sha256 goes into identity.txt.
 #
 # Outcomes per module (results.tsv): replayed | failed (the kernel rejected something) | over_budget | crashed (a signal:
@@ -120,11 +121,15 @@ fi
 # runs may). awk decides by its own exit status: `awk | grep -q` under pipefail reads as false once awk is killed by
 # SIGPIPE, which skipped the fallback whenever many modules crashed (283 on leanVM's Bridge).
 FB_USED=no
+FB_REJECT='[Mm]ismatch.*ReplayFixture\.unchecked|ReplayFixture\.unchecked.*[Mm]ismatch'
 if [ -n "${REPLAY_FALLBACK:-}" ] && awk -F'\t' '$2=="crashed"||$2=="limit"{f=1} END{exit !f}' "$OUT/pass2.tsv"; then
   fbin=${REPLAY_FALLBACK%% *}   # the checker: the first word of the template
   echo "fallback: $REPLAY_FALLBACK; $fbin sha256 $(sha "$fbin" 2>/dev/null || echo unreadable)" >> "$OUT/identity.txt"
   fs=0; lake env bash -c 'export LEAN_PATH="$1:$LEAN_PATH"; eval "${2//\{\}/ReplayFixture}"' _ "$tmp" "$REPLAY_FALLBACK" > "$OUT/fallback-control.log" 2>&1 || fs=$?
-  if [ $fs -ne 0 ] && grep -q "ReplayFixture" "$OUT/fallback-control.log"; then
+  # The control counts only as the KERNEL's rejection of the unchecked theorem: an ordinary exit (1-123, not a timeout or a
+  # signal) and a type mismatch naming ReplayFixture.unchecked on one line. A checker that never loaded the fixture also
+  # exits non-zero and may name it ("unknown module prefix 'ReplayFixture'"): that is not a rejection (review on #112).
+  if [ $fs -ge 1 ] && [ $fs -le 123 ] && grep -qE "$FB_REJECT" "$OUT/fallback-control.log"; then
     FB_USED=yes; log "fallback checker rejects the negative control; using it for the modules that crashed or hit a limit"
     for m in $(awk -F'\t' '$2=="crashed"||$2=="limit"{print $1}' "$OUT/pass2.tsv"); do
       b=$SECONDS; s=0; LEAN_NUM_THREADS=1 timeout "$BUDGET" lake env bash -c 'eval "${1//\{\}/$2}"' _ "$REPLAY_FALLBACK" "$m" > /dev/null 2> "$tmp/fb.$m" || s=$?
