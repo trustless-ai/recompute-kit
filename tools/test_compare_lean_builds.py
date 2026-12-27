@@ -136,6 +136,76 @@ with tempfile.TemporaryDirectory() as t:
         st = {f["path"]: f["state"] for f in rep.get("files", [])}
         check("an absent file in a readable tree stays only_left (exit 1)", code == 1 and st.get("own/lib/lean/Lib/A.olean") == "only_left", f"exit {code}")
 
+# 12-16. --build-paths: explain differences that come from the folder a build was made in, never more.
+def olean(base: int, body: bytes) -> bytes:
+    """A minimal .olean v2 part: magic, version, Lean version, githash, base address, root, then body."""
+    head = b"olean" + bytes([2, 1]) + b"4.36.0".ljust(33, b"\0") + b"0" * 40
+    assert len(head) == 80
+    return head + base.to_bytes(8, "little") + (base + 96).to_bytes(8, "little") + body
+
+
+def server(base: int, path: bytes) -> bytes:
+    """A server part: a stored message holding the build path (padded to 8), then an object at a fixed place after it."""
+    msg = (path + b"/Lib/A.lean").ljust(-(-len(path + b"/Lib/A.lean") // 8) * 8, b"\0")
+    return olean(base, msg + bytes.fromhex("0000000018000200") + b"\x11" * 16)
+
+
+def obj_addr(base: int, path: bytes) -> int:
+    return base + 96 + (-(-len(path + b"/Lib/A.lean") // 8) * 8)
+
+
+def private(base: int, ref: int, tail: bytes = b"\x22" * 8) -> bytes:
+    return olean(base, bytes.fromhex("0000000020000201") + ref.to_bytes(8, "little") + tail)
+
+
+LP, RP = b"/tmp/lvm", b"/tmp/lvm-arm64"   # 6 bytes longer: the message pads to 8 more bytes on the right
+BS, BP = 0x3732F4480000, 0x3732F4490000
+
+
+def pair(name: str, right_private: bytes | None = None, right_server: bytes | None = None, left_server: bytes | None = None):
+    lf = dict(BASE); rf = dict(BASE)
+    lf["own/lib/lean/Lib/A.olean.server"] = left_server or server(BS, LP)
+    rf["own/lib/lean/Lib/A.olean.server"] = right_server or server(BS, RP)
+    lf["own/lib/lean/Lib/A.olean.private"] = private(BP, obj_addr(BS, LP))
+    rf["own/lib/lean/Lib/A.olean.private"] = right_private or private(BP, obj_addr(BS, RP))
+    return make_build(t / f"l{name}", lf), make_build(t / f"r{name}", rf)
+
+
+def run_bp(left: Path, right: Path, tmp: Path, paths=(LP, RP)) -> tuple[int, dict]:
+    out = tmp / "report-bp.json"
+    r = subprocess.run([sys.executable, str(TOOL), str(left), str(right), "--json", str(out), "--build-paths", paths[0].decode(), paths[1].decode()], capture_output=True, text=True)
+    return r.returncode, (json.loads(out.read_text()) if out.exists() else {})
+
+
+def expl(rep: dict) -> dict:
+    return {f["path"].rsplit("/", 1)[-1]: f.get("explanation") for f in rep.get("files", []) if f["state"] == "differ"}
+
+
+with tempfile.TemporaryDirectory() as t:
+    t = Path(t)
+    # 12. the real case: a server part holding each build path, and a private part that only points past it
+    l, r = pair("12")
+    code, rep = run_bp(l, r, t)
+    check("build path: still DIFFERENT, exit 1 (an explanation never changes the verdict)", code == 1 and rep.get("verdict") == "DIFFERENT", f"exit {code}")
+    check("build path: server part is build_path, private part is pointer_shift", expl(rep) == {"A.olean.server": "build_path", "A.olean.private": "pointer_shift"}, str(expl(rep)))
+    check("build path: counts say 0 unexplained", rep.get("explained") == {"build_path": 1, "pointer_shift": 1, "unexplained": 0}, str(rep.get("explained")))
+    # 13. without --build-paths nothing is explained (unchanged behaviour)
+    code, rep = run(l, r, t)
+    check("without --build-paths: no explanation fields", code == 1 and "explained" not in rep and all("explanation" not in f for f in rep.get("files", [])))
+    # 14. the private part ALSO changes a byte that is not a pointer: unexplained
+    lp = private(BP, obj_addr(BS, RP), b"\x23" + b"\x22" * 7)
+    l, r = pair("14", right_private=lp)
+    code, rep = run_bp(l, r, t)
+    check("a non-pointer byte changed: the private part is unexplained", expl(rep).get("A.olean.private") == "unexplained", str(expl(rep)))
+    # 15. the pointer lands on an object with a different header: unexplained
+    bad = server(BS, RP).replace(bytes.fromhex("0000000018000200"), bytes.fromhex("0000000018000300"))
+    l, r = pair("15", right_server=bad)
+    code, rep = run_bp(l, r, t)
+    check("pointer to a different object: the private part is unexplained", expl(rep).get("A.olean.private") == "unexplained", str(expl(rep)))
+    # 16. the server part does not hold the given path (wrong --build-paths): nothing is explained
+    code, rep = run_bp(*pair("16"), t, paths=(b"/tmp/other", b"/tmp/other-arm"))
+    check("wrong build paths: both parts unexplained", set(expl(rep).values()) == {"unexplained"}, str(expl(rep)))
+
 if failures:
     print(f"{len(failures)} check(s) failed")
     sys.exit(1)

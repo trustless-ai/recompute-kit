@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """compare-lean-builds — are two Lean builds of the same commit the same files?
 
-    compare-lean-builds LEFT RIGHT [--json REPORT]
+    compare-lean-builds LEFT RIGHT [--json REPORT] [--build-paths LEFT_PATH RIGHT_PATH]
 
 LEFT and RIGHT are Lake project roots (the folder holding `lakefile` and `.lake/`), for
 example the same library built from source on two machines, on two architectures, or once
@@ -26,6 +26,22 @@ message, a different encoding of the same declarations) or not, and this tool do
 decide which. A file present on one side only usually means a build that was not complete
 (for example a dependency build saved from a partial run), which also makes the comparison
 of that package incomplete. All three are reported, never folded into "different".
+
+With --build-paths, each differing file also gets an explanation, from its bytes only. The two
+paths are the absolute folders each build was MADE in (Lake stores them; they need not be where
+the builds are now):
+
+    build_path     the file holds its side's build path (the left path in the left file, the
+                   right path in the right file). Lean stores absolute paths in some messages,
+                   so two builds made in different folders differ there.
+    pointer_shift  an .olean part of the same length on both sides that differs only in whole
+                   8-byte words, each of which, read with the parts' base addresses, points into a
+                   sibling part of the same module explained as build_path, at objects whose
+                   8-byte headers are the same on both sides: the longer path moved those objects.
+    unexplained    anything else, including any file whose header this tool does not read.
+
+An explanation never changes the verdict or the exit code: DIFFERENT stays DIFFERENT. It only
+says which differences come from the build path and which do not.
 
 It reads files and hashes them. It runs no Lean, Lake or project code.
 
@@ -106,6 +122,69 @@ def hash_build(project: Path, side: str, problems: list) -> dict[str, str]:
     return out
 
 
+OLEAN_BASE_AT = 80   # Lean 4 .olean v2: "olean", version, Lean version string, githash, then base address
+
+
+def olean_base(data: bytes) -> int | None:
+    """The base address an .olean part was compacted for, or None if its header is not one this reads."""
+    if len(data) < OLEAN_BASE_AT + 16 or data[:5] != b"olean" or data[5] != 2:
+        return None
+    return int.from_bytes(data[OLEAN_BASE_AT:OLEAN_BASE_AT + 8], "little")
+
+
+def file_of(project: Path, key: str) -> Path:
+    if key.startswith("pkg/"):
+        _, name, rest = key.split("/", 2)
+        return project / ".lake" / "packages" / name / ".lake" / "build" / rest
+    return project / ".lake" / "build" / key.split("/", 1)[1]
+
+
+def stem_of(key: str) -> str:
+    return key[: -len(part_of(key) or "")]
+
+
+def explain(files: list, left_root: Path, right_root: Path, left_path: str, right_path: str) -> None:
+    """Adds 'explanation' to every differing file (see --build-paths in the module docstring)."""
+    differ = [f for f in files if f["state"] == "differ"]
+    lp, rp = left_path.encode(), right_path.encode()
+    data = {}
+    for f in differ:
+        data[f["path"]] = (file_of(left_root, f["path"]).read_bytes(), file_of(right_root, f["path"]).read_bytes())
+    path_keys = set()
+    for f in differ:
+        a, b = data[f["path"]]
+        if lp != rp and lp in a and rp in b:
+            f["explanation"] = "build_path"; path_keys.add(f["path"])
+    for f in differ:
+        if "explanation" in f:
+            continue
+        f["explanation"] = "unexplained"
+        a, b = data[f["path"]]
+        if (part_of(f["path"]) or "").startswith(".olean") is False or len(a) != len(b) or olean_base(a) is None or olean_base(b) is None:
+            continue
+        stem = stem_of(f["path"])
+        sib = {}   # sibling parts of the same module that hold the build path: part -> (base L, bytes L, base R, bytes R)
+        for k in path_keys:
+            if stem_of(k) == stem:
+                x, y = data[k]
+                if olean_base(x) is not None and olean_base(y) is not None:
+                    sib[k] = (olean_base(x), x, olean_base(y), y)
+        words = sorted({i - i % 8 for i in range(len(a)) if a[i] != b[i]})
+        ok = bool(words) and bool(sib)
+        for w in words:
+            pa, pb = int.from_bytes(a[w:w + 8], "little"), int.from_bytes(b[w:w + 8], "little")
+            hit = False
+            for bl, xl, br, xr in sib.values():
+                if bl <= pa < bl + len(xl) - 8 and br <= pb < br + len(xr) - 8:
+                    ol, orr = pa - bl, pb - br
+                    if xl[ol:ol + 8] == xr[orr:orr + 8]:
+                        hit = True; break
+            if not hit:
+                ok = False; break
+        if ok:
+            f["explanation"] = "pointer_shift"
+
+
 def group_of(key: str) -> str:
     return "/".join(key.split("/")[:2]) if key.startswith("pkg/") else "own"
 
@@ -137,6 +216,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("left", type=Path)
     ap.add_argument("right", type=Path)
     ap.add_argument("--json", type=Path, help="write the full report (every file, its state and reason) here")
+    ap.add_argument("--build-paths", nargs=2, metavar=("LEFT_PATH", "RIGHT_PATH"),
+                    help="the absolute folders the two builds were made in: explain each difference (never changes the verdict)")
     try:
         args = ap.parse_args(argv)
     except SystemExit:
@@ -167,7 +248,15 @@ def main(argv: list[str]) -> int:
     result = compare(left, right)
     counts = {s: sum(1 for f in result["files"] if f["state"] == s) for s in ("same", "differ", "only_left", "only_right")}
     verdict = "IDENTICAL" if counts["same"] == len(result["files"]) else "DIFFERENT"
-    report = {"verdict": verdict, "counts": counts, **result}
+    explained = None
+    if args.build_paths and counts["differ"]:
+        try:
+            explain(result["files"], args.left, args.right, *args.build_paths)
+        except OSError as e:
+            print(f"UNVERIFIABLE: cannot read a differing file to explain it: {e.filename} {e.strerror}", file=sys.stderr)
+            return 2
+        explained = {x: sum(1 for f in result["files"] if f.get("explanation") == x) for x in ("build_path", "pointer_shift", "unexplained")}
+    report = {"verdict": verdict, "counts": counts, **({"explained": explained, "build_paths": args.build_paths} if explained else {}), **result}
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
     for group, parts in sorted(result["summary"].items()):
@@ -175,8 +264,10 @@ def main(argv: list[str]) -> int:
             print(f"{group:30} {part:15} same={c['same']} differ={c['differ']} only_left={c['only_left']} only_right={c['only_right']}")
     for f in result["files"]:
         if f["state"] != "same":
-            print(f"{f['state'].upper()}: {f['path']} ({f['reason']})")
+            print(f"{f['state'].upper()}: {f['path']} ({f['reason']})" + (f" [{f['explanation']}]" if "explanation" in f else ""))
     print(f"{verdict}: {counts['same']} same, {counts['differ']} differ, {counts['only_left']} left only, {counts['only_right']} right only")
+    if explained:
+        print(f"differences explained: {explained['build_path']} hold the build path, {explained['pointer_shift']} only point past it, {explained['unexplained']} unexplained")
     return 0 if verdict == "IDENTICAL" else 1
 
 
