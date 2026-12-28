@@ -21,6 +21,22 @@ set -euo pipefail
 BIN="$(cd "$(dirname "$0")" && pwd)"
 recipe="${1:-list}"
 
+# ERC-8354 argument checks. Malformed input exits 64 (usage) before any digest is computed, so a
+# malformed verdict can never be recomputed into a digest that reads as verified-good.
+_bad8354() { echo "8354: $1 is malformed: $2" >&2; exit 64; }
+_umax8354() { # <value> <max-decimal> <name>
+  local v="$1" m="$2" n="$3"
+  [[ "$v" =~ ^[0-9]+$ ]] || _bad8354 "$n" "$v (want a decimal integer)"
+  if (( ${#v} > ${#m} )) || { (( ${#v} == ${#m} )) && [[ "$v" > "$m" ]]; }; then
+    _bad8354 "$n" "$v (above the type maximum)"
+  fi
+}
+_b32_8354() { [[ "$1" =~ ^0x[0-9a-fA-F]{64}$ ]] || _bad8354 "$2" "$1 (want 0x + 64 hex digits)"; }
+_addr8354() { [[ "$1" =~ ^0x[0-9a-fA-F]{40}$ ]] || _bad8354 "$2" "$1 (want 0x + 40 hex digits)"; }
+_bytes8354() { [[ "$1" =~ ^0x([0-9a-fA-F]{2})*$ ]] || _bad8354 "$2" "$1 (want 0x + even-length hex)"; }
+U256_MAX8354="115792089237316195423570985008687907853269984665640564039457584007913129639935"
+U64_MAX8354="18446744073709551615"
+
 case "$recipe" in
   list)
     cat <<'EOF'
@@ -106,6 +122,19 @@ recompute-step recipes (start: the two steps we built end-to-end)
     8301/operation-key <workflowRunId> <replier> <operationId> <expected>
                      operationKey = keccak256(abi.encode(bytes32 workflowRunId, address replier, bytes32 operationId))
                      (the RECOMMENDED formula; a nested mapping is equally conformant)
+
+  AGENT POLICY VERDICTS, ERC-8354 (Draft: Confidential Agent Policy Verdicts)
+    8354/action-commitment  <chainId> <domainId> <agentId> <target> <value> <callData> <actionNonce> <expected>
+                     actionCommitment = keccak256(abi.encode(uint256 chainId, bytes32 domainId, uint256 agentId,
+                       address target, uint256 value, bytes32 keccak256(callData), uint256 actionNonce))
+                     (PolicyActionLib.commit in the standard's reference code. The field order is normative.)
+    8354/verdict-digest  <chainId> <verifyingContract> <agentId> <domainId> <policyRoot> <actionCommitment>
+                     <executor> <expiry> <nullifier> <decision> <policyKind> <expected>
+                     verdictDigest = keccak256(0x1901 || domainSeparator || structHash), EIP-712 with
+                     name "ConfidentialPolicyVerdict", version "1" (from the reference code. The prose is silent.)
+                     and structHash over the nine Verdict fields in declared order. Refuses a decision and
+                     policyKind that disagree as a determinate refutation (exit 1, GATE REJECTED), since the standard says
+                     such a verdict must be rejected.
 
   PRECEDENCE — ERC-8263 anchor (value-fidelity type-2)
     8263/precedence  <digest> <ots_proof_url_or_file> [outcome_timestamp]
@@ -362,6 +391,54 @@ PYEOF
     echo "→ 8301/operation-key: keccak256(abi.encode(workflowRunId,replier,operationId))"
     exec "$BIN/recompute-commitment" abi-keccak "$expected" \
       "f(bytes32,address,bytes32)" "$run" "$replier" "$op" ;;
+
+  8354/action-commitment)
+    chain="${2:?need chainId}"; dom="${3:?need domainId}"; agent="${4:?need agentId}"
+    target="${5:?need target address}"; value="${6:?need value (wei)}"; cdata="${7:?need callData (0x hex)}"
+    nonce="${8:?need actionNonce}"; expected="${9:?need expected actionCommitment}"
+    _umax8354 "$chain" "$U256_MAX8354" chainId; _b32_8354 "$dom" domainId
+    _umax8354 "$agent" "$U256_MAX8354" agentId; _addr8354 "$target" target
+    _umax8354 "$value" "$U256_MAX8354" value; _bytes8354 "$cdata" callData
+    _umax8354 "$nonce" "$U256_MAX8354" actionNonce; _b32_8354 "$expected" expected
+    command -v cast >/dev/null || { echo "need foundry (cast)" >&2; exit 69; }
+    inner="$(cast keccak "$cdata")"
+    echo "→ 8354/action-commitment: keccak256(abi.encode(chainId,domainId,agentId,target,value,keccak256(callData),actionNonce))"
+    echo "  keccak256(callData) = $inner"
+    exec "$BIN/recompute-commitment" abi-keccak "$expected" \
+      "f(uint256,bytes32,uint256,address,uint256,bytes32,uint256)" \
+      "$chain" "$dom" "$agent" "$target" "$value" "$inner" "$nonce" ;;
+
+  8354/verdict-digest)
+    chain="${2:?need chainId}"; vc="${3:?need verifying contract}"; agent="${4:?need agentId}"
+    dom="${5:?need domainId}"; root="${6:?need policyRoot}"; acom="${7:?need actionCommitment}"
+    exe="${8:?need executor}"; expiry="${9:?need expiry}"; nul="${10:?need nullifier}"
+    dec="${11:?need decision}"; kind="${12:?need policyKind}"; expected="${13:?need expected digest}"
+    _umax8354 "$chain" "$U256_MAX8354" chainId; _addr8354 "$vc" verifyingContract
+    _umax8354 "$agent" "$U256_MAX8354" agentId; _b32_8354 "$dom" domainId
+    _b32_8354 "$root" policyRoot; _b32_8354 "$acom" actionCommitment
+    _addr8354 "$exe" executor; _umax8354 "$expiry" "$U64_MAX8354" expiry
+    _b32_8354 "$nul" nullifier; _b32_8354 "$expected" expected
+    [[ "$dec" =~ ^[01]$ ]] || _bad8354 decision "$dec (want 0 or 1)"
+    [[ "$kind" =~ ^[0-3]$ ]] || _bad8354 policyKind "$kind (want 0 to 3)"
+    # A well-formed but disagreeing pair is a determinate refutation (exit 1), not a usage error:
+    # the standard says such a verdict must be rejected (VerdictKindMismatch), so it never gets a digest.
+    if { [ "$dec" = 1 ] && [ "$kind" != 0 ]; } || { [ "$dec" = 0 ] && [ "$kind" = 0 ]; }; then
+      echo "→ 8354/verdict-digest: decision and policyKind gate (VerdictKindMismatch, ERC-8354 Verdict well-formedness)"
+      echo "✗ GATE REJECTED — VerdictKindMismatch(decision=$dec, policyKind=$kind): ALLOWED (0) needs decision 1, and DENIED (1), NOT_PERMITTED (2), COULD_NOT_EVALUATE (3) need decision 0"
+      echo "  (a nonconforming verdict never receives a digest — determinate verdict)"
+      exit 1
+    fi
+    command -v cast >/dev/null || { echo "need foundry (cast)" >&2; exit 69; }
+    th="$(cast keccak "Verdict(uint256 agentId,bytes32 domainId,bytes32 policyRoot,bytes32 actionCommitment,address executor,uint64 expiry,bytes32 nullifier,uint8 decision,uint8 policyKind)")"
+    sh="$(cast keccak "$(cast abi-encode "f(bytes32,uint256,bytes32,bytes32,bytes32,address,uint64,bytes32,uint8,uint8)" \
+      "$th" "$agent" "$dom" "$root" "$acom" "$exe" "$expiry" "$nul" "$dec" "$kind")")"
+    dth="$(cast keccak "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)")"
+    ds="$(cast keccak "$(cast abi-encode "f(bytes32,bytes32,bytes32,uint256,address)" \
+      "$dth" "$(cast keccak "ConfidentialPolicyVerdict")" "$(cast keccak "1")" "$chain" "$vc")")"
+    echo "→ 8354/verdict-digest: keccak256(0x1901 || domainSeparator || keccak256(abi.encode(Verdict)))"
+    echo "  domainSeparator = $ds"
+    echo "  structHash      = $sh"
+    exec "$BIN/recompute-commitment" keccak "$expected" "$(cast concat-hex 0x1901 "$ds" "$sh")" ;;
 
   8263/precedence)
     digest="${2:?need OTS digest (event_id stamped)}"; proof="${3:?need .ots proof url or file}"
