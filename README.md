@@ -139,7 +139,8 @@ bin/explain-binary-diff a/prog b/prog --mask /tmp/build-a --mask /home/ci  # doe
 ```
 
 Exit 0 identical bytes, 1 the files differ (the report says where), 2 UNVERIFIABLE (unreadable, or an ELF that can't be
-parsed). The GNU build-id is reported as derived (a hash of the rest), never as a cause. With `--mask`, the verdict says
+parsed). The GNU build-id is reported as derived (by default a hash of the rest; it can also be set explicitly, so equal IDs do
+not mean equal files), never as a cause. With `--mask`, the verdict says
 whether the masked paths explain every differing section, or names the sections that still differ: DWARF debug info, for
 example, keeps offsets that depend on where the path strings landed. The self-test
 (`tools/explain-binary-diff/selftest.sh`, CI on x86_64 and arm64) builds real programs that differ in known ways
