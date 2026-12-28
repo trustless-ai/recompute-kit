@@ -13,5 +13,10 @@ for c in doc["cases"]:
                        capture_output=True, text=True, timeout=900)
     ok = r.returncode == c["expect_exit"]; bad += not ok
     print(f"{'OK ' if ok else 'BAD'} {c['id']} exit {r.returncode} (want {c['expect_exit']})  {c['name']}")
+    if not ok:   # say why: an unexpected exit is only diagnosable from what the checker printed (review on #112)
+        for name, text in (("stdout", r.stdout), ("stderr", r.stderr)):
+            tail = text.strip().splitlines()[-20:]
+            print(f"    {name} (last {len(tail)} lines):" if tail else f"    {name}: empty")
+            for line in tail: print("      " + line)
 print(f"{len(doc['cases']) - bad}/{len(doc['cases'])} sp1 proof vectors")
 sys.exit(1 if bad else 0)
