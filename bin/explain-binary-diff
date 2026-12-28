@@ -134,13 +134,14 @@ def main(argv):
         bid = r.get("build_id") or {}
         bid_differs = bool(bid.get("a")) and bool(bid.get("b")) and bid["a"] != bid["b"]
         # "only the build ID" must hold for the whole file: with the build-ID notes blanked on both sides, the files have
-        # to be equal byte for byte; otherwise something outside the sections differs too (review on #113)
-        outside = r.get("format") == "ELF" and blank(A, sa, DERIVED) != blank(B, sb, DERIVED)
-        r["differs_outside_sections"] = outside
+        # to be equal byte for byte (review on #113). The flag says only that some byte other than the build ID differs,
+        # in a section or not; where no section payload differs (the branches below), that byte is outside the sections.
+        beyond_bid = r.get("format") == "ELF" and blank(A, sa, DERIVED) != blank(B, sb, DERIVED)
+        r["differs_beyond_build_id"] = beyond_bid
         if whole: r["verdict"] = "differs only in the masked paths (whole files identical after masking)"
         elif r.get("format") == "ELF" and not still and not only and equalised:
             r["verdict"] = "differs only in the masked paths, section by section (headers or layout aside)"
-        elif r.get("format") == "ELF" and not still and not only and bid_differs and not outside:
+        elif r.get("format") == "ELF" and not still and not only and bid_differs and not beyond_bid:
             r["verdict"] = "differs only in the build ID: " + (", ".join(s["section"] for s in r.get("sections_differing", [])) or "(outside sections)") + \
                 "; the masks equalised no section (a build ID can also be set explicitly or at random, e.g. ld --build-id)"
         elif r.get("format") == "ELF" and not still and not only and bid_differs:

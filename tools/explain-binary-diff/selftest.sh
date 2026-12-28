@@ -86,6 +86,20 @@ if cc -c $W/t9.c -o $W/t9.o 2>/dev/null && ld -r --build-id=0x111111111111111111
     s=0; $T $W/t9$x.o $W/t9$y.o --mask /build/not-present --json > $W/r9$x$y || s=$?
     check "$s/$(starts $W/r9$x$y "$want")" "1/True" "build ID and alignment, pair $x/$y: '$want'"
   done
+  # differs_beyond_build_id: false only where the build ID is the whole difference
+  for pair in "a b False" "b c True" "a c True"; do
+    set -- $pair
+    check "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["differs_beyond_build_id"])' $W/r9$1$2)" "$3" "pair $1/$2: differs_beyond_build_id is $3"
+  done
 else echo "SELFTEST SKIP  build-ID-plus-alignment case: this ld or objcopy lacks --build-id=0x... or --set-section-alignment"; fi
+# 10. Review on #113: same build ID, only the first byte of .data changes (42 -> 43). The payload difference must be named,
+#     and differs_beyond_build_id must be true: a byte other than the build ID differs, here inside a section.
+for val in 42 43; do printf 'int value = %s;\n' "$val" > $W/p10.c; cc -c $W/p10.c -o $W/p10.o 2>/dev/null \
+  && ld -r --build-id=0x11111111111111111111111111111111 $W/p10.o -o $W/p10_$val.o 2>/dev/null; done
+if [ -s $W/p10_42.o ] && [ -s $W/p10_43.o ] && ! cmp -s $W/p10_42.o $W/p10_43.o; then
+  s=0; $T $W/p10_42.o $W/p10_43.o --mask /build/not-present --json > $W/r10 || s=$?
+  check "$s/$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["verdict"], r["differs_beyond_build_id"], r["build_id"]["a"] == r["build_id"]["b"])' $W/r10)" \
+    "1/differs beyond the masked paths: .data True True" "same build ID, one byte of .data changed: .data named, differs_beyond_build_id true"
+else echo "SELFTEST SKIP  payload-only case: this ld lacks --build-id=0x..."; fi
 echo "selftest: $ok ok, $bad failed"; echo "--- example report (case 2, masked)"; $T $W/p1 $W/p2 --mask $W/aaaa --mask $W/bbbb || true
 [ $bad -eq 0 ]
