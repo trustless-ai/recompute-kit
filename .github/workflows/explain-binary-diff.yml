@@ -1,0 +1,28 @@
+name: explain-binary-diff
+
+# Proves bin/explain-binary-diff gives each verdict for the right reason on real compiler output, on x86_64 and arm64.
+# Runs only when the tool or its self-test changes.
+
+on:
+  pull_request:
+    paths: ["bin/explain-binary-diff", "tools/explain-binary-diff/**", ".github/workflows/explain-binary-diff.yml"]
+  push:
+    branches: [main]
+    paths: ["bin/explain-binary-diff", "tools/explain-binary-diff/**", ".github/workflows/explain-binary-diff.yml"]
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: cc --version | head -1 && python3 --version && uname -m
+      - name: self-test
+        run: bash tools/explain-binary-diff/selftest.sh
