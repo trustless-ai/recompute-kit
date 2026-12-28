@@ -101,6 +101,11 @@ jobs:
       - name: Collapsed-state check — a marker must not answer two questions
         run: python3 tools/check_collapsed_states.py tools bin mcp
 
+      # bin/replay-meter on this Linux runner: it counts what runs, labels phases, closes its OOM record on TERM,
+      # and invents nothing for a command that does not run.
+      - name: replay-meter self-test
+        run: bash tools/test_replay_meter.sh
+
       # Its own controls, for the same reason the suites have them. The second axis matters:
       # v1 of this checker flagged inert test fixtures as collapsed markers, and the original
       # controls varied only the reason axis, so they passed while it was wrong.

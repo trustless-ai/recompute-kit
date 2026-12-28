@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# bin/replay-meter: a read-only resource record for a proof-check job, whatever the checker. CC0-1.0. Echo-Merlini.
+#
+# Usage (Linux), in the background beside the job:
+#   bin/replay-meter OUTDIR [INTERVAL_S] [COMMAND_NAME ...] &      then: echo NAME > OUTDIR/phase  to label what follows
+#   ... the job ...;  kill %1                                         (TERM writes the closing oom_kill line)
+# Defaults: INTERVAL_S=5; command names: antt antt-core tr leanchecker lean python3.
+#
+# Writes, changing nothing it measures:
+#   machine.txt     host, arch, kernel, page size, CPUs, transparent huge pages, MemTotal, the memory cgroup it reads
+#                   (v1 or v2, and its limit), and this script's sha256 and interval
+#   cgroup-mem.tsv  every INTERVAL_S: the phase, then for v1 max_usage, usage, rss, cache, mapped_file, active/inactive file
+#                   and anon (from memory.stat totals); for v2 peak, current, anon, file, file_mapped, active/inactive file
+#                   and anon. Bytes.
+#   procs.tsv       every INTERVAL_S, per watched command name: process count, sum of RssAnon and RssFile, and the
+#                   largest VmHWM (kB), from /proc/PID/status
+#   oom.txt         the cgroup's oom_kill count at start and at the end
+# Which cgroup: the Slurm job's (job_$SLURM_JOB_ID) if there is one, else this process's own memory cgroup.
+#
+# What it does not establish. A sampled value can miss a peak shorter than INTERVAL_S; VmHWM cannot (it is the process's
+# own high-water mark), the cgroup's max_usage / peak cannot either, the other cgroup columns can. On cgroup v1 max_usage
+# and cache include page cache, so they are not the working set; rss / anon is. A process that ends between two samples
+# is not in procs.tsv at all.
+O=${1:?usage: replay-meter OUTDIR [INTERVAL_S] [COMMAND_NAME ...]}; I=${2:-5}; shift 2 2>/dev/null || shift $#
+C=${*:-antt antt-core tr leanchecker lean python3}
+mkdir -p "$O"; [ -f "$O/phase" ] || echo start > "$O/phase"
+D=; [ -n "${SLURM_JOB_ID:-}" ] && D=$(find /sys/fs/cgroup/memory /sys/fs/cgroup -maxdepth 6 -type d -name "job_${SLURM_JOB_ID}" 2>/dev/null | head -1)
+if [ -z "$D" ]; then   # this process's own cgroup: v2 "0::/path", or v1 the line naming the memory controller
+  p=$(awk -F: '$1=="0" && $2==""{print $3}' /proc/self/cgroup 2>/dev/null | head -1)
+  if [ -n "$p" ] && [ -f "/sys/fs/cgroup$p/memory.current" ]; then D=/sys/fs/cgroup$p
+  else p=$(awk -F: '$2 ~ /(^|,)memory(,|$)/{print $3}' /proc/self/cgroup 2>/dev/null | head -1); [ -n "$p" ] && D=/sys/fs/cgroup/memory$p; fi
+fi
+if [ -f "$D/memory.max_usage_in_bytes" ]; then V=v1; elif [ -f "$D/memory.current" ]; then V=v2; else V=none; fi
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+{ echo "host $(hostname) arch $(uname -m) kernel $(uname -r) pagesize $(getconf PAGESIZE) cpus $(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)"
+  echo "thp $(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null || echo unknown)"; grep -E "^(MemTotal|Hugepagesize):" /proc/meminfo 2>/dev/null
+  echo "cgroup $V ${D:-none} limit $(cat "$D/memory.limit_in_bytes" "$D/memory.max" 2>/dev/null | head -1)"
+  echo "meter sha256 $(sha "$0") interval ${I}s watching: $C"; } > "$O/machine.txt"
+oomk() { case $V in v1) awk '/^oom_kill /{print $2}' "$D/memory.oom_control" 2>/dev/null || echo "?";; v2) awk '/^oom_kill /{print $2}' "$D/memory.events" 2>/dev/null || echo "?";; *) echo "?";; esac; }
+echo "$(date -u +%FT%TZ) start oom_kill $(oomk)" >> "$O/oom.txt"
+fin() { echo "$(date -u +%FT%TZ) end oom_kill $(oomk)" >> "$O/oom.txt"; }
+trap 'fin; trap - EXIT; exit 0' TERM INT; trap fin EXIT
+case $V in
+  v1) echo "ts phase max_usage usage rss cache mapped_file active_file inactive_file active_anon inactive_anon" > "$O/cgroup-mem.tsv";;
+  v2) echo "ts phase peak current anon file file_mapped active_file inactive_file active_anon inactive_anon" > "$O/cgroup-mem.tsv";;
+esac
+echo "ts phase comm nproc rss_anon_kb rss_file_kb max_vmhwm_kb" > "$O/procs.tsv"
+while true; do t=$(date -u +%FT%TZ); ph=$(tr -d ' \n' < "$O/phase" 2>/dev/null)
+  case $V in
+    v1) echo "$t $ph $(cat "$D/memory.max_usage_in_bytes") $(cat "$D/memory.usage_in_bytes") $(awk '{v[$1]=$2}END{print v["total_rss"]+0,v["total_cache"]+0,v["total_mapped_file"]+0,v["total_active_file"]+0,v["total_inactive_file"]+0,v["total_active_anon"]+0,v["total_inactive_anon"]+0}' "$D/memory.stat")" >> "$O/cgroup-mem.tsv";;
+    v2) echo "$t $ph $(cat "$D/memory.peak" 2>/dev/null || echo -) $(cat "$D/memory.current") $(awk '{v[$1]=$2}END{print v["anon"]+0,v["file"]+0,v["file_mapped"]+0,v["active_file"]+0,v["inactive_file"]+0,v["active_anon"]+0,v["inactive_anon"]+0}' "$D/memory.stat")" >> "$O/cgroup-mem.tsv";;
+  esac
+  for c in $C; do ps=$(pgrep -u "$(id -u)" -x "$c" 2>/dev/null); [ -z "$ps" ] && continue
+    for q in $ps; do awk '/^(VmHWM|RssAnon|RssFile):/{v[$1]=$2}END{print v["RssAnon:"]+0, v["RssFile:"]+0, v["VmHWM:"]+0}' "/proc/$q/status" 2>/dev/null; done |
+      awk -v t="$t" -v p="$ph" -v c="$c" '{n++; a+=$1; f+=$2; if($3>h)h=$3}END{if(n)print t,p,c,n,a,f,h}' >> "$O/procs.tsv"; done
+  sleep "$I"; done
