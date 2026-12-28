@@ -76,6 +76,7 @@ off-chain value can never manufacture a pass.
 | `recompute-mutation-survival` | that a suite's tests are **load-bearing** — mutate the source, the suite must catch it | the suite's own KILLED / SURVIVED |
 | `lean-kernel-replay` | a built Lean 4 project — every module replayed through Lean's kernel (`leanchecker`), one process each, after a negative control that must be rejected | the kernel, not the build's own `.olean` trust |
 | `explain-binary-diff` | two builds of one program: same bytes, and if not, which ELF sections differ, which strings and build paths are only in one, and whether masking given paths explains the difference | the two files themselves |
+| `recompute-drift` | our pins against upstream now: a branch or tag's commit, a file's SHA-256, or a value inside a file | the pins file you wrote |
 
 ```bash
 # clone @ an exact ref and run its tests yourself — the atomic recomputation
@@ -144,6 +145,23 @@ whether the masked paths explain every differing section, or names the sections 
 example, keeps offsets that depend on where the path strings landed. The self-test
 (`tools/explain-binary-diff/selftest.sh`, CI on x86_64 and arm64) builds real programs that differ in known ways
 (folder, debug info, a code change, `-ffile-prefix-map`) and checks each verdict, including an independent re-masking.
+
+### `recompute-drift`
+
+**What it does not establish.** Whether a change matters (a new commit may touch nothing you depend on), or that the
+pinned value was right in the first place. It compares what is upstream now with what you wrote down; it does not build,
+run or verify anything it fetches.
+
+```bash
+bin/recompute-drift tools/recompute-drift/pins.example.json --json drift.json
+```
+
+Each pin is a `git-ref` (a branch or tag must still point at a commit, via `git ls-remote`: no API, no token), a `url`
+with `expect_sha256`, or a `url` with a one-group `regex` and the value it must still give. States: UNCHANGED,
+CHANGED (both values reported; a pinned pattern that no longer matches is CHANGED as `pattern_missing`) and UNREACHABLE
+(network or HTTP error, unknown ref, git missing), which is **never** counted as unchanged. Exit 0 all unchanged, 1 any
+changed, 2 unreachable with nothing changed, 64 a malformed pins file. `tools/test_recompute_drift.py` produces every
+state offline against a local server and git repository.
 
 The storage/receipt proofs are the **indexer-uncheatable** layer: a lying or mis-structured RPC
 can't fake a value, because the proof has to root to the canonical block header.
