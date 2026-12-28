@@ -5,8 +5,10 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); TOOL=$HERE/../bin/replay-meter; W=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 ok=0; bad=0; check() { if [ "$1" = "$2" ]; then echo "PASS $3"; ok=$((ok+1)); else echo "FAIL $3 (got $1, want $2)"; bad=$((bad+1)); fi; }
 [ -x "$TOOL" ] || { echo "FAIL bin/replay-meter missing"; exit 1; }
-cp "$(command -v sleep)" "$W/meterprobe"            # a command name nothing else on the machine uses
-"$W/meterprobe" 60 & "$W/meterprobe" 60 &
+# Two probes under a command name nothing else uses. prctl(PR_SET_NAME) sets the name the kernel reports (comm); copying
+# a binary under a new name does not work where coreutils is one multi-call program (Ubuntu 24.04 runners).
+probe='import ctypes, time; ctypes.CDLL(None).prctl(15, b"meterprobe", 0, 0, 0); time.sleep(60)'
+python3 -c "$probe" & python3 -c "$probe" &
 O=$W/out; bash "$TOOL" "$O" 1 meterprobe nosuchcommand & M=$!
 sleep 3; echo work > "$O/phase"; sleep 3
 kill -TERM $M; wait $M 2>/dev/null
