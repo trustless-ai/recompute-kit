@@ -75,6 +75,7 @@ off-chain value can never manufacture a pass.
 | `recompute-sp1-proof` | an SP1 Groth16 or Plonk proof (and a FlashProve FPV1 block) — Succinct's official v6.1.0 verifiers, hash-pinned, run locally | the program's vkey |
 | `recompute-mutation-survival` | that a suite's tests are **load-bearing** — mutate the source, the suite must catch it | the suite's own KILLED / SURVIVED |
 | `lean-kernel-replay` | a built Lean 4 project — every module replayed through Lean's kernel (`leanchecker`), one process each, after a negative control that must be rejected | the kernel, not the build's own `.olean` trust |
+| `explain-binary-diff` | two builds of one program: same bytes, and if not, which ELF sections differ, which strings and build paths are only in one, and whether masking given paths explains the difference | the two files themselves |
 | `recompute-drift` | our pins against upstream now: a branch or tag's commit, a file's SHA-256, or a value inside a file | the pins file you wrote |
 
 ```bash
@@ -125,6 +126,25 @@ counted as `killed_sigkill`: on Linux often the out-of-memory killer. The self-t
 (`tools/lean-kernel-replay/selftest.sh`, CI on x86_64 and arm64) proves each verdict can happen for the right reason.
 Adapted from ethereum/EthLib `scripts/replay.sh` (CC0); used for replays of lean-sphincs, EthLib and FlashProve on
 x86_64 and aarch64 ([records](https://github.com/trustless-ai/independent-runs)).
+
+### `explain-binary-diff`
+
+**What it does not establish.** Whether a difference matters: two binaries that differ only in debug info or embedded
+paths usually behave the same, but the tool does not run them or prove it. It reads ELF section tables (32/64-bit, either
+byte order) and does not disassemble or follow relocations: a code section that differs because data moved is reported
+as differing, not explained. For non-ELF files it reports byte counts and strings only.
+
+```bash
+bin/explain-binary-diff build-a/prog build-b/prog                          # identical? if not, where
+bin/explain-binary-diff a/prog b/prog --mask /tmp/build-a --mask /home/ci  # does masking these paths explain it?
+```
+
+Exit 0 identical bytes, 1 the files differ (the report says where), 2 UNVERIFIABLE (unreadable, or an ELF that can't be
+parsed). The GNU build-id is reported as derived (a hash of the rest), never as a cause. With `--mask`, the verdict says
+whether the masked paths explain every differing section, or names the sections that still differ: DWARF debug info, for
+example, keeps offsets that depend on where the path strings landed. The self-test
+(`tools/explain-binary-diff/selftest.sh`, CI on x86_64 and arm64) builds real programs that differ in known ways
+(folder, debug info, a code change, `-ffile-prefix-map`) and checks each verdict, including an independent re-masking.
 
 ### `recompute-drift`
 
