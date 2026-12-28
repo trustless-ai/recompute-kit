@@ -108,6 +108,12 @@ checks offline:
 | `attestation-to-receipt` | wraps a gateway WYRIWE attestation (L1–L3 hashes, on-chain record, EIP-712 signature) as an evidence capsule and portable proof object | the attestation itself: re-deriving the hashes, reading the anchor and recovering the signer stay the `/verify` job |
 | `export-portable-object` | wraps an existing `receiptos.evidence_capsule.v0` as a portable proof object, byte-identical on re-export; fails closed if the stored `receipt_root` does not recompute | proof validity: a matching root binds identity and integrity only, and `verifier_result` is carried verbatim |
 
+One meter records what a check cost, beside any checker:
+
+| tool | does | does **not** establish |
+|---|---|---|
+| `replay-meter` | read-only resource record for a proof-check job (Linux, cgroup v1 or v2, Slurm job or its own cgroup): machine and page size, the memory cgroup every interval with its anon / file / mapped split, per watched command the summed RSS and largest VmHWM, the OOM count at start and end, phases you label, and its own sha256. Self-test `tools/test_replay_meter.sh` | anything about the verdict; a sampled column can miss a peak shorter than the interval (VmHWM and the cgroup's own peak cannot); on cgroup v1 `max_usage` and `cache` include page cache, so they are not the working set |
+
 ## Layer 2 — recipe layer (`recompute-step`)
 
 Each recipe is one step of the agent-standards flow, recomputed from public inputs by composing
