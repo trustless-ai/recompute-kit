@@ -1,0 +1,2418 @@
+{
+ "schema": "lean-replay-record.v0 conformance vectors",
+ "contract_id": "lean-replay-record.v0",
+ "vectors": [
+  {
+   "id": "ethlib-c4474ed4-pass",
+   "note": "the real EthLib run, job 2357483",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "d47d945070cdf5763a19000c7960068d6709e5f27745d9a679c886a6f84dcdb2"
+   }
+  },
+  {
+   "id": "lean-sphincs-d06a1ad1-pass",
+   "note": "the real lean-sphincs formal/ run: jobs 2358372 (leanchecker, 1,747 modules) + 2358467 (single-module replay of 6 parents)",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/lean-sphincs (formal/)",
+     "commit": "d06a1ad1e1173ff2a8fcdcfd7233e633ab85423f"
+    },
+    "toolchain": {
+     "lean": "4.36.0",
+     "lean_commit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+     "lake": "5.0.0-src+611c117"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "f1e63c780de398fb62206dd5890f27e1ad64e0e6"
+     ],
+     [
+      "mathlib",
+      "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+     ],
+     [
+      "QuantumFoundations",
+      "5ecbeec205ce3e9e4a5b7cb900c181884856ba19"
+     ],
+     [
+      "PolyFun",
+      "528b3b1fda285487e55704409bd1b058dc18fcad"
+     ],
+     [
+      "plausible",
+      "054b228ce0ac61d767c6e71ba73a24728f191b72"
+     ],
+     [
+      "LeanSearchClient",
+      "4fb58e749ef3fc0395fe274f6cab70c2ea85f1c9"
+     ],
+     [
+      "importGraph",
+      "8370c640afcd1cc3fb1cb9bf1560cc66eafee5e0"
+     ],
+     [
+      "proofwidgets",
+      "2f0f3520daeac2d9310ff25b7a877a0e5cdaa203"
+     ],
+     [
+      "aesop",
+      "66ff77cf0c4c898799e4b94d14db55f7a02d0c5a"
+     ],
+     [
+      "Qq",
+      "ff055a2fcc835935e0ae607339b455a5f5896b4b"
+     ],
+     [
+      "batteries",
+      "b4b25a3886a16daacaf6615c2eea7170a6e8f458"
+     ],
+     [
+      "cslib",
+      "22b39634cb3dc80d829683ad1f65c5680b722309"
+     ],
+     [
+      "Cli",
+      "50810f72af7618bee62fe9800dc26e806c188703"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build",
+     "exit": 0,
+     "jobs": 11441,
+     "log_sha256": "a144dbeb2452cb627fc936cbf3ab1e3db844e3f958c48f9e516d031ed58c54b0"
+    },
+    "negative_control": {
+     "fixture": "ReplayFixture.lean (ours, after EthLib's CC0 fixture)",
+     "fixture_sha256": "e9f122e42827b375646dbf32f4558016b684871e00190d9c36b95cf1b6866f7c",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker for 1,747 modules (job 2358372); leanVM formal/tools/KernelReplay.lean (single-module, sha256 718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc) for 6 parent modules on which leanchecker's multi-module mode crashed (job 2358467; its own negative control rejected, 3 positive controls accepted)",
+     "script": "replay.sh (ours, CC0)",
+     "script_sha256": "8b8b19d7f71678162640fc0b36de0bd57f6644fc279dd036e0cb5eb39f4c91d4",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 1753,
+     "skipped_declare_nothing": 0,
+     "targets": 1753,
+     "replayed": 1753,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "7f44a28d4940cccf1af55ef3abccea7d02d1ccfc9eaddf5cd492b6949756155b"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module) with the toolchain's libc++ first"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2358372 + 2358467",
+     "where": "Deucalion normal-x86 and dev-x86, node memory"
+    },
+    "notes": "PASS: 13/13 dependencies on pin, clean build, negative control rejected, 1,753 of 1,753 modules re-accepted by the kernel (1,747 by leanchecker, 6 by a single-module replay), 0 rejected, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "22e2efc402b702e2a93fa54bff84e22e32a047e2e85b4ab31e31207577fcc386"
+   }
+  },
+  {
+   "id": "not-run-over-budget",
+   "note": "two modules over budget: NOT RUN, never PASS",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2327,
+     "failed": 0,
+     "over_budget": 2,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "NOT RUN",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "b7f78bd8d1afe90885be0bb240fedccc9e06a36d6f5b5a7647bb73d6d8764db5"
+   }
+  },
+  {
+   "id": "not-run-stopped",
+   "note": "the run stopped: counts sum to less than targets",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 1000,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "NOT RUN",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "39cc00b11c48398bd2619fdf3c7f14f3d89cd8f7cea8775e20a81527575e531a"
+   }
+  },
+  {
+   "id": "fail-precedence",
+   "note": "a rejected module makes FAIL even when others are over budget",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2326,
+     "failed": 1,
+     "over_budget": 2,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "FAIL",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "f0d3b03f0d955c808158ae969d6fe9cd4fe76a4d5ad6bc44572015d95bfa45c1"
+   }
+  },
+  {
+   "id": "fail-negative-control-accepted",
+   "note": "a checker that accepts the unchecked fixture proves nothing",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": false
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "FAIL",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "9ec2547f6fc730ecae26aadd278eee937f2c94cd9710b26548b96037cc265ffe"
+   }
+  },
+  {
+   "id": "cache-built",
+   "note": "a cached build is allowed and says so",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "cache abababababababababababababababababababababababababababababababab",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "af5682f4564d5a37c064497ffe0db770c4ecc0da650d4fb0328f55391bcaa1ca"
+   }
+  },
+  {
+   "id": "pass-but-over-budget",
+   "note": "over budget claimed as PASS",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2328,
+     "failed": 0,
+     "over_budget": 1,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "VERDICT_MISMATCH"
+   }
+  },
+  {
+   "id": "pass-but-control-accepted",
+   "note": "negative control accepted, still PASS",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": false
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "VERDICT_MISMATCH"
+   }
+  },
+  {
+   "id": "pass-but-deps-off-pin",
+   "note": "a dependency off its pin, still PASS",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": false,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "VERDICT_MISMATCH"
+   }
+  },
+  {
+   "id": "pass-but-build-failed",
+   "note": "build failed, still PASS",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 1,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "VERDICT_MISMATCH"
+   }
+  },
+  {
+   "id": "counts-exceed-targets",
+   "note": "more replayed than targets",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2330,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "COUNT_MISMATCH"
+   }
+  },
+  {
+   "id": "modules-mismatch",
+   "note": "modules != targets + skipped",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 83,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "COUNT_MISMATCH"
+   }
+  },
+  {
+   "id": "float-count",
+   "note": "a binary float in a record",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300.0,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "FLOAT_NOT_ALLOWED"
+   }
+  },
+  {
+   "id": "short-commit",
+   "note": "an abbreviated commit",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed4"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "BAD_COMMIT"
+   }
+  },
+  {
+   "id": "bad-log-digest",
+   "note": "a truncated digest",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "BAD_DIGEST"
+   }
+  },
+  {
+   "id": "bad-built-from",
+   "note": "a cache with no digest",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "cache",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "BAD_BUILT_FROM"
+   }
+  },
+  {
+   "id": "missing-negative-control",
+   "note": "no negative control",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "MISSING_FIELD"
+   }
+  },
+  {
+   "id": "unknown-schema",
+   "note": "",
+   "record": {
+    "schema": "lean-replay-record.v1",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "UNKNOWN_SCHEMA"
+   }
+  },
+  {
+   "id": "unknown-verdict",
+   "note": "",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "OK",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "invalid",
+    "reason": "UNKNOWN_VERDICT"
+   }
+  },
+  {
+   "id": "non-ascii-key-order",
+   "note": "keys sort by UTF-16 code units (the emoji's surrogate D83D comes before U+FB01), as the kit's encoder does; a code-point sort gives a different id",
+   "record": {
+    "schema": "lean-replay-record.v0",
+    "subject": {
+     "repo": "https://github.com/ethereum/EthLib",
+     "commit": "c4474ed422d83b6b735ef802ee43960abe1b788f"
+    },
+    "toolchain": {
+     "lean": "4.35.0",
+     "lean_commit": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+     "lake": "5.0.0-src+eb6cafb"
+    },
+    "dependencies": [
+     [
+      "VCVio",
+      "bbf05eeeedf84c5f98baaf5ab846f2d2479cc8ab"
+     ],
+     [
+      "mathlib",
+      "56a005855ea17e0b0958f73ec801ae140b0a1679"
+     ],
+     [
+      "QuantumFoundations",
+      "901aaab7967ceecd2240d0b38bbde7cf3e2c14ac"
+     ],
+     [
+      "PolyFun",
+      "4181c82238142d9b73403fbf4c4b13e1a801e400"
+     ],
+     [
+      "plausible",
+      "dfa4f38190d07c37e315953e08b90fe2d95b3c24"
+     ],
+     [
+      "LeanSearchClient",
+      "d6b4c7be5be75ec4917c873ac50c756dc1436372"
+     ],
+     [
+      "importGraph",
+      "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93"
+     ],
+     [
+      "proofwidgets",
+      "df72b022e558978a1c50264cfc4d7fec86fa8e04"
+     ],
+     [
+      "aesop",
+      "4a174c490d8707121c4a9290800489f105d85e07"
+     ],
+     [
+      "Qq",
+      "dce0ad79c486cb1fb504af04f953c3466b0c6db8"
+     ],
+     [
+      "batteries",
+      "66e469188fe07963e5cf666c7d4433f45b8131c5"
+     ],
+     [
+      "cslib",
+      "5b56df99362532c46e1175381fbbdd755bd56030"
+     ],
+     [
+      "Cli",
+      "c24fe6078c630e89b489bffe59b3e20ac30d12c8"
+     ]
+    ],
+    "dependencies_on_pin": true,
+    "built_from": "source",
+    "build": {
+     "command": "lake build --wfail",
+     "exit": 0,
+     "jobs": 7802,
+     "log_sha256": "50f9633dd377e8ab0336d147c2e3bff6dcad4d6f698db0f6a07e6740afaa7ec6"
+    },
+    "negative_control": {
+     "fixture": "scripts/ReplayFixture.lean (EthLib's own)",
+     "fixture_sha256": "d77160b7a29f1a684dd187df1777964ed1938a589da7d0ef9a3051d24068ddd7",
+     "rejected": true
+    },
+    "replay": {
+     "tool": "leanchecker",
+     "script": "scripts/replay.sh (EthLib's own, unchanged)",
+     "script_sha256": "84cfc7ad2facf55db54335e6194783dc3920b10ebd317f7bdb56232508a3dcab",
+     "parallel": 32,
+     "budget_seconds": 300,
+     "modules": 2413,
+     "skipped_declare_nothing": 84,
+     "targets": 2329,
+     "replayed": 2329,
+     "failed": 0,
+     "over_budget": 0,
+     "log_sha256": "470355f9168bad30a3a716c5425e9e477f75525d1634b0be8f33c6c3fd8823ae"
+    },
+    "checkout_clean_after": true,
+    "verdict": "PASS",
+    "platform": {
+     "arch": "x86_64",
+     "os": "Rocky Linux 8.10",
+     "glibc": "2.28",
+     "cc": "clang 18.1.8 (host module)",
+     "ﬁ": "ligature U+FB01",
+     "😀": "emoji U+1F600"
+    },
+    "run": {
+     "date": "2026-12-17",
+     "scheduler_job": "2357483",
+     "where": "Deucalion normal-x86, node memory"
+    },
+    "notes": "PASS: dependencies on pin, clean build, negative control rejected, every target replayed, 0 failed, 0 over budget."
+   },
+   "expect": {
+    "status": "valid",
+    "record_id": "1714725c003a9fb00cef80147644759788172d10ed8619e89d51e198a8c55cb5"
+   }
+  }
+ ]
+}

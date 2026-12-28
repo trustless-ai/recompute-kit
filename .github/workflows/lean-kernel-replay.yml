@@ -1,0 +1,38 @@
+name: lean-kernel-replay
+
+# Proves bin/lean-kernel-replay can return each verdict for the right reason, on x86_64 and arm64:
+# a clean project is verified-good, an unchecked theorem is verified-bad and named, a checker crash is
+# never verified-good, and an accepted negative control stops the run (UNVERIFIABLE).
+# It runs only when the tool or its self-test changes, so the conformance job stays as it is.
+
+on:
+  pull_request:
+    paths: ["bin/lean-kernel-replay", "tools/lean-kernel-replay/**", ".github/workflows/lean-kernel-replay.yml"]
+  push:
+    branches: [main]
+    paths: ["bin/lean-kernel-replay", "tools/lean-kernel-replay/**", ".github/workflows/lean-kernel-replay.yml"]
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        lean: [v4.36.0]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # elan pinned by release tag AND by hash: a changed installer fails here instead of running.
+      - name: elan v4.5.0 + Lean ${{ matrix.lean }}
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o elan-init.sh
+          echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  elan-init.sh" | sha256sum -c -
+          sh elan-init.sh -y --default-toolchain leanprover/lean4:${{ matrix.lean }}
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: lean --version && uname -m
+      - name: self-test
+        run: bash tools/lean-kernel-replay/selftest.sh

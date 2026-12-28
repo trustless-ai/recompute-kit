@@ -16,10 +16,46 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 VEC = Path(__file__).resolve().parent.parent / "conformance" / "agent-flow.vectors.json"
+RECIPE = Path(__file__).resolve().parent / "recompute-step"
 
 
 def cast(*a):
     return subprocess.run(["cast", *map(str, a)], capture_output=True, text=True).stdout.strip()
+
+
+REFUSAL_FIELDS = ("chainId", "verifyingContract", "agentId", "domainId", "policyRoot",
+                  "actionCommitment", "executor", "expiry", "nullifier", "decision", "policyKind")
+
+
+def refused(v):
+    """An expected refusal (a vector with `expected_refusal`). It must say expected "REFUSED", and
+    `expected_refusal` must be exactly {"exit": <int>, "gate": <str>}. The recipe must exit exactly
+    `exit` and print the exact gate line for this pair. A digest (exit 0), a usage error (64), any
+    other code, or a different gate name fail. Only 8354/verdict-digest has a gate. A malformed
+    vector fails with a sentence, never a traceback."""
+    ref, i = v.get("expected_refusal"), v.get("inputs")
+    if v.get("expected") != "REFUSED":
+        return False, f'a refusal vector must have expected "REFUSED", got {v.get("expected")!r}'
+    if not (isinstance(ref, dict) and set(ref) == {"exit", "gate"}
+            and type(ref["exit"]) is int and isinstance(ref["gate"], str)):
+        return False, 'expected_refusal must be exactly {"exit": <int>, "gate": <string>}'
+    if v.get("step") != "8354/verdict-digest":
+        return False, f"expected_refusal is only defined for 8354/verdict-digest, not {v.get('step')}"
+    if not isinstance(i, dict) or any(k not in i for k in REFUSAL_FIELDS):
+        return False, "inputs must carry " + ", ".join(REFUSAL_FIELDS)
+    args = [str(RECIPE), "8354/verdict-digest", *(i[k] for k in REFUSAL_FIELDS),
+            "0x" + "00" * 32]  # placeholder: the gate exits before any digest is compared
+    try:
+        r = subprocess.run([str(a) for a in args], capture_output=True, text=True)
+    except OSError as e:
+        return False, f"could not run {RECIPE.name}: {e}"
+    out = r.stdout + r.stderr
+    gate = f"GATE REJECTED — {ref['gate']}(decision={i['decision']}, policyKind={i['policyKind']})"
+    if r.returncode != ref["exit"]:
+        return False, f"expected exit {ref['exit']}, got {r.returncode}\n{out.strip()[-300:]}"
+    if gate not in out:
+        return False, f"exit {r.returncode}, but the gate line '{gate}' is missing\n{out.strip()[-300:]}"
+    return True, f"exit {r.returncode}, {ref['gate']}"
 
 
 def recompute(v):
@@ -55,6 +91,45 @@ def recompute(v):
                    i["stage"], i["taskSeq"], i["inputHash"], i["timestamp"],
                    i["expiresAt"], inner, i["workflowRunId"])
         return cast("keccak", enc)
+    if s == "8301/reply-hash":
+        inner = cast("keccak", i["prevTaskHashesPacked"])
+        enc = cast("abi-encode", "f(bytes32,bytes32,uint256,address,bytes32,bytes32)",
+                   i["operationId"], i["outputHash"], i["timestamp"], i["replier"],
+                   inner, i["workflowRunId"])
+        return cast("keccak", enc)
+    if s == "8301/reply-digest":
+        # Excludes timestamp and operationId: a retry carries a later timestamp and must still match.
+        inner = cast("keccak", i["prevTaskHashesPacked"])
+        enc = cast("abi-encode", "f(bytes32,address,bytes32,bytes32)",
+                   i["outputHash"], i["replier"], inner, i["workflowRunId"])
+        return cast("keccak", enc)
+    if s == "8301/operation-key":
+        enc = cast("abi-encode", "f(bytes32,address,bytes32)",
+                   i["workflowRunId"], i["replier"], i["operationId"])
+        return cast("keccak", enc)
+    if s == "8354/action-commitment":
+        # ERC-8354 actionCommitment = keccak256(abi.encode(chainId, domainId, agentId, target, value,
+        # keccak256(callData), actionNonce)): PolicyActionLib.commit in the standard's reference code.
+        enc = cast("abi-encode", "f(uint256,bytes32,uint256,address,uint256,bytes32,uint256)",
+                   i["chainId"], i["domainId"], i["agentId"], i["target"], i["value"],
+                   cast("keccak", i["callData"]), i["actionNonce"])
+        return cast("keccak", enc)
+    if s == "8354/verdict-digest":
+        # the same (decision, policyKind) gate as bin/recompute-step: a disagreeing pair gets no digest
+        dec, kind = int(i["decision"]), int(i["policyKind"])
+        if (dec == 1 and kind != 0) or (dec == 0 and kind == 0):
+            return f"REFUSED: VerdictKindMismatch(decision={dec}, policyKind={kind})"
+        # ConfidentialPolicyVerdict.verdictDigest: EIP-712 over the nine-field Verdict struct, domain name
+        # "ConfidentialPolicyVerdict", version "1". The reference code is the source, because the standard prose does not state them.
+        th = cast("keccak", "Verdict(uint256 agentId,bytes32 domainId,bytes32 policyRoot,bytes32 actionCommitment,address executor,uint64 expiry,bytes32 nullifier,uint8 decision,uint8 policyKind)")
+        sh = cast("keccak", cast("abi-encode", "f(bytes32,uint256,bytes32,bytes32,bytes32,address,uint64,bytes32,uint8,uint8)",
+                  th, i["agentId"], i["domainId"], i["policyRoot"], i["actionCommitment"], i["executor"],
+                  i["expiry"], i["nullifier"], i["decision"], i["policyKind"]))
+        dth = cast("keccak", "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)")
+        ds = cast("keccak", cast("abi-encode", "f(bytes32,bytes32,bytes32,uint256,address)",
+                  dth, cast("keccak", "ConfidentialPolicyVerdict"), cast("keccak", "1"),
+                  i["chainId"], i["verifyingContract"]))
+        return cast("keccak", cast("concat-hex", "0x1901", ds, sh))
     if s == "8275/reputation":
         # canonical INPUT recompute: winRate = gated_wins/(gated_wins+gated_losses), checked vs the
         # ledger's PUBLISHED winRate (primary artifact). The composite score is an impl-defined view,
@@ -257,6 +332,12 @@ def main():
             print(f"    declared {rc['hash']}\n    got      {got}"); fails += 1
         print("─" * 56)
     for v in d["vectors"]:
+        if "expected_refusal" in v:
+            ok, detail = refused(v)
+            print(f"{'✓' if ok else '✗'} {v['id']:<17} {v['step']:<17} = REFUSED ({detail.splitlines()[0]})")
+            if not ok:
+                print(f"    {detail}"); fails += 1
+            continue
         got = recompute(v)
         if isinstance(got, str) and got.startswith("SKIP"):
             print(f"○ {v['id']:<17} {v['step']:<17} — skipped ({got.split(':')[1]} recipe; run via recompute-step)")
