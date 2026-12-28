@@ -11,8 +11,9 @@ a code section that differs because data moved is reported as "differs", not exp
 Steps:
   1. sha256 and size of each file; identical bytes -> exit 0.
   2. ELF: every section by name, its size and content hash in each file; which sections differ, which exist in one only.
-     The GNU build-id of each file: it is a hash of the rest, so it differs whenever anything differs; it is reported as
-     derived and never counted as a cause.
+     The GNU build-id of each file: by default the linker computes it from the rest, so it usually differs when anything
+     else does, but it can also be set explicitly (ld --build-id=0x...), so equal IDs do not mean equal files; it is
+     reported as derived and never counted as a cause.
   3. Strings (printable, 6+ bytes) present in one file and not the other; absolute paths among them are listed apart,
      because embedded build paths are the most common cause of a rebuild that differs.
   4. --mask PREFIX (repeatable, e.g. --mask /tmp/build-a --mask /home/runner/work): replace every occurrence of each prefix
@@ -67,9 +68,10 @@ def parse_elf(b):
     return secs, build_id
 
 STR = re.compile(rb"[\x20-\x7e]{6,}")
-# Sections whose content is computed from the rest of the file: they differ whenever anything else differs, so they are
-# reported but never counted as a cause.
-DERIVED = {".note.gnu.build-id": "derived: a hash of the rest of the file, differs whenever anything differs"}
+# Sections whose content is by default computed from the rest of the file: they usually differ when anything else does,
+# so they are reported but never counted as a cause. A build ID can also be set explicitly (review on #113), so equal IDs
+# do not mean equal files.
+DERIVED = {".note.gnu.build-id": "derived: by default a hash of the rest of the file; it can also be set explicitly, so equal IDs do not mean equal files"}
 PATH = re.compile(r"^(/[A-Za-z0-9._+@-]+){2,}")
 
 def strings(b): return set(m.group().decode("ascii") for m in STR.finditer(b))
@@ -169,7 +171,7 @@ def out(r, as_json):
     if "error" in r: print("UNVERIFIABLE:", r["error"]); return
     if r["verdict"] == "identical": print("verdict: identical bytes"); return
     print("format:", r.get("format"))
-    if r.get("build_id"): print("build-id:", r["build_id"]["a"], "vs", r["build_id"]["b"], "(differs whenever anything differs)")
+    if r.get("build_id"): print("build-id:", r["build_id"]["a"], "vs", r["build_id"]["b"])
     for s in r.get("sections_differing", []):
         extra = "" if s["status"] != "differs" else f"  sizes {s['size'][0]} / {s['size'][1]}" + \
             (f", {s['bytes_differing']} bytes differ" if "bytes_differing" in s else "") + \

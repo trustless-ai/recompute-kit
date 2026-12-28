@@ -100,6 +100,9 @@ if [ -s $W/p10_42.o ] && [ -s $W/p10_43.o ] && ! cmp -s $W/p10_42.o $W/p10_43.o;
   s=0; $T $W/p10_42.o $W/p10_43.o --mask /build/not-present --json > $W/r10 || s=$?
   check "$s/$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["verdict"], r["differs_beyond_build_id"], r["build_id"]["a"] == r["build_id"]["b"])' $W/r10)" \
     "1/differs beyond the masked paths: .data True True" "same build ID, one byte of .data changed: .data named, differs_beyond_build_id true"
+  # The text report must not claim the build ID differs whenever anything differs: here it is set explicitly and equal.
+  check "$($T $W/p10_42.o $W/p10_43.o | grep '^build-id:')" "build-id: 11111111111111111111111111111111 vs 11111111111111111111111111111111" \
+    "same build ID, one byte of .data changed: the text report shows both IDs without claiming they track the content"
 else echo "SELFTEST SKIP  payload-only case: this ld lacks --build-id=0x..."; fi
 echo "selftest: $ok ok, $bad failed"; echo "--- example report (case 2, masked)"; $T $W/p1 $W/p2 --mask $W/aaaa --mask $W/bbbb || true
 [ $bad -eq 0 ]
