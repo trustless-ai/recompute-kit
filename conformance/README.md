@@ -38,6 +38,8 @@ Pure recomputes — the bytes every SDK must reproduce identically:
 | `8301-reply-hash` | 8301/reply-hash | `keccak256(abi.encode(…6 fields…))` |
 | `8301-reply-digest` | 8301/reply-digest | `keccak256(abi.encode(outputHash, replier, keccak(prevTaskHashes), runId))`; a timestamp-only retry shares it |
 | `8301-operation-key` | 8301/operation-key | `keccak256(abi.encode(runId, replier, operationId))` |
+| `8354-action-commitment` | 8354/action-commitment | `keccak256(abi.encode(chainId, domainId, agentId, target, value, keccak256(callData), actionNonce))` (ERC-8354 reference `PolicyActionLib.commit`) |
+| `8354-verdict-digest` | 8354/verdict-digest | EIP-712 `keccak256(0x1901 ‖ domainSeparator ‖ structHash)` over the nine-field `Verdict`, domain `ConfidentialPolicyVerdict` v`1` (reference `verdictDigest`). `policyKind` alone changes the digest (`8354-verdict-digest-policy-kind-changed`). A disagreeing pair gets no digest: `8354-verdict-digest-kind-mismatch` is an `expected_refusal` that expects exit 1 and the `VerdictKindMismatch` gate line |
 | `8275-reputation` | 8275/reputation | historical `ROUND_HALF_UP(wins/(wins+losses), 4dp)` |
 | `erc8275-win-rate-bps.v0` | 8275/reputation-bps | integer `round_half_up(wins·10000/(wins+losses))`; each vector pins `governing_convention_hash` |
 | `receiptos-c14n-v0` | receiptos/canonicalize | `0x·sha256(C(strip_anchor(E)))` — profile receiptos-c14n-v0 (JCS + anchor-strip), RAILS/ReceiptOS §2.8; the π case exercises literal-UTF-8 |
