@@ -1,0 +1,49 @@
+name: lean-kernel-crosscheck
+
+# Proves bin/lean-kernel-crosscheck can return each verdict, per kernel, for the right reason, on x86_64 and arm64 and
+# with the two Lean versions in use downstream (4.34.1: anthropics/crypto-notes; 4.36.0: ethereum/lean-sphincs):
+# a clean project is verified-good on each kernel, an unchecked theorem is verified-bad on each, and a fake kernel that
+# accepts (or rejects) everything is refused by its controls. The kernels come from the Lean 4.35.0 release, checked
+# against the sha256 GitHub publishes for each archive.
+
+on:
+  pull_request:
+    paths: ["bin/lean-kernel-crosscheck", "tools/lean-kernel-crosscheck/**", "tools/lean-kernel-replay/ReplayFixture.lean", ".github/workflows/lean-kernel-crosscheck.yml"]
+  push:
+    branches: [main]
+    paths: ["bin/lean-kernel-crosscheck", "tools/lean-kernel-crosscheck/**", "tools/lean-kernel-replay/ReplayFixture.lean", ".github/workflows/lean-kernel-crosscheck.yml"]
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+env:
+  LEAN435_URL: https://github.com/leanprover/lean4/releases/download/v4.35.0
+  LEAN435_X64_SHA256: 7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d
+  LEAN435_ARM64_SHA256: c8f0f8a3920e839718b1343e6781fd80a3e9b1024fbcd7078eb30f54e806b028
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        lean: [v4.34.1, v4.36.0]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: elan v4.5.0 + Lean ${{ matrix.lean }}
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o elan-init.sh
+          echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  elan-init.sh" | sha256sum -c -
+          sh elan-init.sh -y --default-toolchain leanprover/lean4:${{ matrix.lean }}
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: the Lean 4.35.0 release (con-leche, nanoda, the exporter's source), against its published sha256
+        run: |
+          if [ "$(uname -m)" = aarch64 ]; then f=lean-4.35.0-linux_aarch64.tar.zst; h=$LEAN435_ARM64_SHA256; else f=lean-4.35.0-linux.tar.zst; h=$LEAN435_X64_SHA256; fi
+          curl -sSfL -o $f $LEAN435_URL/$f && echo "$h  $f" | sha256sum -c -
+          mkdir -p $RUNNER_TEMP/lean435 && tar --zstd -xf $f -C $RUNNER_TEMP/lean435 --strip-components=1 && rm $f
+          echo "XK_RELEASE=$RUNNER_TEMP/lean435" >> "$GITHUB_ENV"
+      - run: lean --version && uname -m
+      - name: self-test
+        run: bash tools/lean-kernel-crosscheck/selftest.sh
