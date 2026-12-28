@@ -1,7 +1,7 @@
 {
   "name": "agent-flow conformance vectors",
-  "version": "0.12",
-  "note": "public inputs -> expected recompute. 'conformant' = an impl reproduces every expected. The on-chain 8274 verify is a contract call, not a pure recompute, so it is checked separately (not a vector). Layer-3 bond-standing is a pure recompute over public survival(bondId) state, so it IS a vector; the live cast-call form is recompute-step scope/bond-standing. | v0.2: added 8312/budget-substrate vectors (IBudgetSubstrate: remaining = cap - spent, spent ≤ cap) — spec-formalized alias of the 8312/cap-conservation invariant. | v0.3: +8281/observation-digest (OCP digest = keccak256(observation), canonicalized from the Rust SDK's inline golden so all SDKs gate on one vector, not each impl's) + 8275 no-resolved-history edge (gw=gl=0 -> winRate null, fails-closed per the 'incomplete window' doctrine; surfaced porting the Rust compute_win_rate which returns None where the naive handler div-by-zero'd). | v0.4: +8275-reputation-rounding-tie (gw=1,gl=31 -> 1/32=0.03125 exact tie; pins half-away-from-zero as the shared rounding convention, matching Rust f64::round(), since Python's round() gives a different answer here -- the reference handler itself was hardened to Decimal+ROUND_HALF_UP in the same pass, not just the vector added). | v0.4: declared rounding_convention (canonical structured rule + content-hash, gated in the runner) + a fuzz family of 5 non-binary-exact 4dp ties (denom 800) that catch naive round()/f64::round which the binary-exact 1/32 tie passes — three green suites said nothing about a naive impl until this family. Basis-points is the endpoint (removes the rule by construction). | v0.5: +ens/contenthash (ENSIP-7 IPFS contenthash encoding = 0xe301 ‖ CID bytes) — the value the first ENS-write MCP sets via setContenthash; gates the ENS write leg's encoding, recomputable.",
+  "version": "0.14",
+  "note": "public inputs -> expected recompute. 'conformant' = an impl reproduces every expected. The on-chain 8274 verify is a contract call, not a pure recompute, so it is checked separately (not a vector). Layer-3 bond-standing is a pure recompute over public survival(bondId) state, so it IS a vector; the live cast-call form is recompute-step scope/bond-standing. | v0.2: added 8312/budget-substrate vectors (IBudgetSubstrate: remaining = cap - spent, spent ≤ cap) — spec-formalized alias of the 8312/cap-conservation invariant. | v0.3: +8281/observation-digest (OCP digest = keccak256(observation), canonicalized from the Rust SDK's inline golden so all SDKs gate on one vector, not each impl's) + 8275 no-resolved-history edge (gw=gl=0 -> winRate null, fails-closed per the 'incomplete window' doctrine; surfaced porting the Rust compute_win_rate which returns None where the naive handler div-by-zero'd). | v0.4: +8275-reputation-rounding-tie (gw=1,gl=31 -> 1/32=0.03125 exact tie; pins half-away-from-zero as the shared rounding convention, matching Rust f64::round(), since Python's round() gives a different answer here -- the reference handler itself was hardened to Decimal+ROUND_HALF_UP in the same pass, not just the vector added). | v0.4: declared rounding_convention (canonical structured rule + content-hash, gated in the runner) + a fuzz family of 5 non-binary-exact 4dp ties (denom 800) that catch naive round()/f64::round which the binary-exact 1/32 tie passes — three green suites said nothing about a naive impl until this family. Basis-points is the endpoint (removes the rule by construction). | v0.5: +ens/contenthash (ENSIP-7 IPFS contenthash encoding = 0xe301 ‖ CID bytes) — the value the first ENS-write MCP sets via setContenthash; gates the ENS write leg's encoding, recomputable. | v0.14: +8354 Confidential Agent Policy Verdicts (Draft): 8354/action-commitment (PolicyActionLib.commit, keccak256 over the seven-field preimage) and 8354/verdict-digest (ConfidentialPolicyVerdict.verdictDigest, EIP-712 over the nine-field Verdict). Goldens from the standard's reference Solidity compiled in a scratch Foundry project; must_not_equal pins each changed action, domain, nonce, Verdict field, chainId and verifyingContract.",
   "vectors": [
     {
       "id": "name-keccak-binding",
@@ -83,6 +83,520 @@
         "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
       },
       "expected": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec"
+    },
+    {
+      "id": "8301-reply-hash",
+      "step": "8301/reply-hash",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "replyHash = keccak256(abi.encode(bytes32 operationId, bytes32 outputHash, uint256 timestamp, address replier, keccak256(abi.encodePacked(prevTaskHashes)), bytes32 workflowRunId)). Same golden as agent-sdk#30. prevTaskHashes is empty here, so it pins the encoding only: inner = keccak256('') = 0xc5d2…a470, not bytes32(0). A contract MUST still reject an empty prevTaskHashes on submission.",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": 1700000000,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0x",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0x7bb5fd45a80bd78d3906574577b48905ac4f6e70e9bd4d4147399f5aa8ab2c15"
+    },
+    {
+      "id": "8301-reply-hash-chained",
+      "step": "8301/reply-hash",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "a reply to the 8301-task-hash task: prevTaskHashes = [that vector's taskHash], so the flow chains task -> reply. timestamp is strictly after the task's (ERC-8301 onAgentReply step 4).",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": 1700000060,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0xb002be2a9d5481277bc405fd2d288ba516f0e6763b3904a667cfc5ee0e66dcb7"
+    },
+    {
+      "id": "8301-reply-digest",
+      "step": "8301/reply-digest",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "replyDigest = keccak256(abi.encode(bytes32 outputHash, address replier, keccak256(abi.encodePacked(prevTaskHashes)), bytes32 workflowRunId)). Inputs are the full reply from 8301-reply-hash-chained; operationId and timestamp are present and MUST NOT be hashed.",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": 1700000060,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0x6dac370bd275b74a186014a2e7a35b045c9069d45a50491829c9cae248fb50fd"
+    },
+    {
+      "id": "8301-reply-digest-retry",
+      "step": "8301/reply-digest",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "the retry-vs-conflict discriminator: the same reply resubmitted later differs ONLY in timestamp and MUST share 8301-reply-digest's digest, so the contract resolves it as a logical retry and returns the stored replyHash. An impl that folds timestamp or operationId into the digest fails this vector.",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": 1700000120,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0x6dac370bd275b74a186014a2e7a35b045c9069d45a50491829c9cae248fb50fd"
+    },
+    {
+      "id": "8301-reply-digest-conflict",
+      "step": "8301/reply-digest",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "same operationId, replier, tasks and run, different outputHash: the digest MUST differ, so reusing the operationId reverts as an operation-ID conflict instead of passing as a retry. must_not_equal is the retry digest.",
+      "inputs": {
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "outputHash": "0xabcd000000000000000000000000000000000000000000000000000000000001",
+        "timestamp": 1700000060,
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "prevTaskHashesPacked": "0xf1f404c844a4aff1d0d7d17cebb518a2d386197aad09ab86517eaa01448301ec",
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef"
+      },
+      "expected": "0x8f382d1f19ae44f2051531aeac86527314b0b4f1e5531ccd3be550feef546bc8",
+      "must_not_equal": "0x6dac370bd275b74a186014a2e7a35b045c9069d45a50491829c9cae248fb50fd"
+    },
+    {
+      "id": "8301-operation-key",
+      "step": "8301/operation-key",
+      "spec": "ERC-8301 (ethereum/ERCs ERCS/erc-8301.md, §AgentReply)",
+      "desc": "operationKey = keccak256(abi.encode(bytes32 workflowRunId, address replier, bytes32 operationId)), the RECOMMENDED formula (an equivalent nested mapping is also conformant, so this pins the formula, not the storage layout). Scopes operationId to run and replier.",
+      "inputs": {
+        "workflowRunId": "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+        "replier": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "operationId": "0x1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "expected": "0x8ccc45bc3b6271c0febca56be876c9eacb124cf4484a769ff3b13eb268475261"
+    },
+    {
+      "id": "8354-action-commitment",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "actionCommitment = keccak256(abi.encode(chainId, domainId, agentId, target, value, keccak256(callData), actionNonce)) for an ERC-20 transfer(address,uint256) call of 1000000 units. Golden from the standard's own PolicyActionLib.commit, compiled and run in a scratch Foundry project (solc 0.8.25, OZ v4.8.0, forge-std v1.16). callData is hashed before it enters the preimage, so the 36-byte payload is not in the encoding.",
+      "inputs": {
+        "chainId": 11155111,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "agentId": 42,
+        "target": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "value": 1000000000000000,
+        "callData": "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000f4240",
+        "actionNonce": 7
+      },
+      "expected": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87"
+    },
+    {
+      "id": "8354-action-commitment-target-changed",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "Changed action target (0x1111...1111). The commitment MUST change, so a verdict for one target cannot authorise another.",
+      "inputs": {
+        "chainId": 11155111,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "agentId": 42,
+        "target": "0x1111111111111111111111111111111111111111",
+        "value": 1000000000000000,
+        "callData": "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000f4240",
+        "actionNonce": 7
+      },
+      "expected": "0x4f945ffc3f43c60045ae676a17aa537186f1b99f53289e4f07a8e2f77b7778cc",
+      "must_not_equal": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87"
+    },
+    {
+      "id": "8354-action-commitment-value-changed",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "Changed action value (1 wei more). The commitment MUST change.",
+      "inputs": {
+        "chainId": 11155111,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "agentId": 42,
+        "target": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "value": 1000000000000001,
+        "callData": "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000f4240",
+        "actionNonce": 7
+      },
+      "expected": "0x0deba5c90cf793579536215b783f6463ae78ed1af69f1da76118947d84881381",
+      "must_not_equal": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87"
+    },
+    {
+      "id": "8354-action-commitment-calldata-changed",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "Changed callData (truncated to the 4-byte selector). The commitment MUST change, because only keccak256(callData) enters the preimage.",
+      "inputs": {
+        "chainId": 11155111,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "agentId": 42,
+        "target": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "value": 1000000000000000,
+        "callData": "0xa9059cbb",
+        "actionNonce": 7
+      },
+      "expected": "0x179aa94602b75121fed4b3f85172e6c8fcf31f43e16880c3ce4e8da83d99280b",
+      "must_not_equal": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87"
+    },
+    {
+      "id": "8354-action-commitment-domain-changed",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "Changed domainId (keccak256 of 'other-domain'). The commitment MUST change, so a verdict minted under one policy domain cannot authorise the same action under another.",
+      "inputs": {
+        "chainId": 11155111,
+        "domainId": "0x9518c9f8cd2d4b46db43a82d449e616c6d2bb1ee2f38e897a19d8bc719930158",
+        "agentId": 42,
+        "target": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "value": 1000000000000000,
+        "callData": "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000f4240",
+        "actionNonce": 7
+      },
+      "expected": "0xe43ae68cb7d629f06dedd3f7823d21db94f18e628b45dd05f307b8cc1990326c",
+      "must_not_equal": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87"
+    },
+    {
+      "id": "8354-action-commitment-nonce-changed",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "Changed actionNonce (7 to 8). The commitment MUST change; the nonce keeps two identical actions from sharing a commitment.",
+      "inputs": {
+        "chainId": 11155111,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "agentId": 42,
+        "target": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "value": 1000000000000000,
+        "callData": "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000f4240",
+        "actionNonce": 8
+      },
+      "expected": "0x9a64fa6cd41a40b6460761da5e51ebcbebaed2ca298d3506162b45f551776db6",
+      "must_not_equal": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87"
+    },
+    {
+      "id": "8354-action-commitment-agent-changed",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "Changed agentId (42 to 43). The commitment MUST change.",
+      "inputs": {
+        "chainId": 11155111,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "agentId": 43,
+        "target": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "value": 1000000000000000,
+        "callData": "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000f4240",
+        "actionNonce": 7
+      },
+      "expected": "0xaa36aa9a914fafa62c0831d0de3a482f91ff2cef8a846b0b81018366dca69123",
+      "must_not_equal": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87"
+    },
+    {
+      "id": "8354-action-commitment-chain-changed",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "Changed chainId (11155111 to 1). The commitment MUST change, so a commitment minted on one chain does not match on another.",
+      "inputs": {
+        "chainId": 1,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "agentId": 42,
+        "target": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "value": 1000000000000000,
+        "callData": "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000f4240",
+        "actionNonce": 7
+      },
+      "expected": "0xc7edc411c5ae994a31f2b8550714a2a7d6248b9a58e2427936fdfb670490f1ba",
+      "must_not_equal": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87"
+    },
+    {
+      "id": "8354-action-commitment-guarded-executor",
+      "step": "8354/action-commitment",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Action commitment; reference assets/erc-8354/src/PolicyAction.sol)",
+      "desc": "GuardedExecutor.actionCommitmentOf (reference code, block.chainid = 11155111, first action so actionNonce = 0) must equal the PolicyActionLib preimage at nonce 0. Ties the recipe to the contract path a Guard actually runs, not only to the library.",
+      "inputs": {
+        "chainId": 11155111,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "agentId": 42,
+        "target": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "value": 1000000000000000,
+        "callData": "0xa9059cbb0000000000000000000000001234567890abcdef1234567890abcdef1234567800000000000000000000000000000000000000000000000000000000000f4240",
+        "actionNonce": 0
+      },
+      "expected": "0x88cd46b7704513735278efc417206aa1faac501d102878ad6eb89bad9a8ee086"
+    },
+    {
+      "id": "8354-verdict-digest",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "verdictDigest(Verdict) = keccak256(0x1901 || domainSeparator || structHash), EIP-712 with name 'ConfidentialPolicyVerdict', version '1', the given chainId and verifyingContract, and the nine-field Verdict typehash. Golden from ConfidentialPolicyVerdict.verdictDigest deployed at 0x...8354 on chain 11155111. An independent manual EIP-712 computation in the same Foundry test gives the same value. The standard prose does not state the domain name, version or typestring: these come from the reference code.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-policy-root-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed policyRoot (0x...1234). The digest MUST change.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0x0000000000000000000000000000000000000000000000000000000000001234",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0xe6c90ff7c2ab334d56ea2228511101bdf08cca53a24c29554893513638be6b41",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-nullifier-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed nullifier (...01 to ...02). The digest MUST change, so a signed relay cannot be reused for a fresh nullifier.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000002",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0xdd9f412ce5f6bd0c0446022359695d5418ab42889143fbd16b73ee1caf29fcba",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-executor-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed executor (0x90F7...b906 to 0x3C44...93BC). The digest MUST change, so an executor signature cannot be reused for another executor.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0xb500f4fc1ec0799fe026a1fb21576af47c5ddf6489861d4beb75220af68738f3",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-agent-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed agentId (42 to 43). The digest MUST change.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 43,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0xb628e523395a46ec14c41d299a476d6abd6719781c594f1cafd8e79ec97912d8",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-domain-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed domainId. The digest MUST change.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x9518c9f8cd2d4b46db43a82d449e616c6d2bb1ee2f38e897a19d8bc719930158",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0xfd05fc15272ac902db2f34587b02a06b112a45e663e343cd5d651f718383b4e9",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-action-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed actionCommitment (the target-changed commitment). The digest MUST change, so the signature binds the action.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x4f945ffc3f43c60045ae676a17aa537186f1b99f53289e4f07a8e2f77b7778cc",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0xe0adf2dc64913aefc4a4680842cefbcfa0d0addc74e69953badef351d884a5c5",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-expiry-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed expiry (+1 second). The digest MUST change.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000001,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0x1c480ffa7ca8ee3f4d5f9cc7d312648e847c5dbf73d6fc7a7f75d357d6cf4b29",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-deny-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed to a well-formed refusal: decision 0 with policyKind 2 (NOT_PERMITTED). The digest MUST change, so an ALLOW signature cannot be reused as a refusal.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 0,
+        "policyKind": 2
+      },
+      "expected": "0x08162166b40d0095619e6618fc671a481f16a0d9047bacf062bbf81537bc61cd",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-policy-kind-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed policyKind only, decision stays 0: DENIED (1) instead of NOT_PERMITTED (2). A well-formed refusal, so it gets a digest. Shows policyKind is in the digest on its own, not only together with decision.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 0,
+        "policyKind": 1
+      },
+      "expected": "0x687b007bc21cffba357a70c0556b5f83ed488e67ec830531834387ff1b57a683",
+      "must_not_equal": "0x08162166b40d0095619e6618fc671a481f16a0d9047bacf062bbf81537bc61cd"
+    },
+    {
+      "id": "8354-verdict-digest-kind-mismatch",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Disagreeing pair: decision 1 (allow) with policyKind 2 (NOT_PERMITTED). The standard requires rejection (VerdictKindMismatch), so no digest exists. The runner expects recompute-step to refuse with exit 1 and the exact gate line, never a digest, exit 0, exit 64 or another error.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 2
+      },
+      "expected": "REFUSED",
+      "expected_refusal": {
+        "exit": 1,
+        "gate": "VerdictKindMismatch"
+      }
+    },
+    {
+      "id": "8354-verdict-digest-chain-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed chainId (11155111 to 1). The digest MUST change: the domain separator is chain-bound, so a relayed signature does not replay across chains.",
+      "inputs": {
+        "chainId": 1,
+        "verifyingContract": "0x0000000000000000000000000000000000008354",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0x35321e986292d387b14d96dbc10ecce6ae7372f8162d6752f397ab92524f3f2f",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
+    },
+    {
+      "id": "8354-verdict-digest-verifying-contract-changed",
+      "step": "8354/verdict-digest",
+      "spec": "ERC-8354 (ethereum/ERCs ERCS/erc-8354.md, §Core interface verdictDigest; reference assets/erc-8354/src/ConfidentialPolicyVerdict.sol)",
+      "desc": "Changed verifyingContract (0x...8354 to 0x...8356), same chain. The digest MUST change: the domain separator is bound to the Guard address.",
+      "inputs": {
+        "chainId": 11155111,
+        "verifyingContract": "0x0000000000000000000000000000000000008356",
+        "agentId": 42,
+        "domainId": "0x5e6f7a8b9c0d1e2f30415263748596a7b8c9dadbecfd0e1f2031425364758697",
+        "policyRoot": "0xabababababababababababababababababababababababababababababababab",
+        "actionCommitment": "0x47f16bbfc37f3f15898cf9f2458e200f29fc9c34ed58c108a0781ddea8ea6b87",
+        "executor": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "expiry": 1900000000,
+        "nullifier": "0xcafe000000000000000000000000000000000000000000000000000000000001",
+        "decision": 1,
+        "policyKind": 0
+      },
+      "expected": "0x1d55f0c289bcb58f913c8716ffad7281386eaf444e7d0eb2772c2db883d9a228",
+      "must_not_equal": "0x69e65e9ad6c6e4006630306813ece8a2e2ff812a2a473f4df59aae93ac04a3cb"
     },
     {
       "id": "8275-reputation",
